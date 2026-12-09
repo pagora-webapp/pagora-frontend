@@ -1,0 +1,73 @@
+import {createContext, useContext} from "react";
+
+export const AppContext = createContext(null);
+export const useApp = () => useContext(AppContext);
+
+const glyphs = {
+    brand: (<><path d="M12 6c-2.6-2.2-5.6-2.6-9-1.4V19c3.4-1.2 6.4-.8 9 1.4 2.6-2.2 5.6-2.6 9-1.4V4.6c-3.4-1.2-6.4-.8-9 1.4v14.4"/><path d="M7 8.5v6m10-6v6"/></>),
+    explore: (<><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.2 5.4-5.4 2.2 2.2-5.4z"/></>),
+    shelf: (<><path d="M3 20h18M5 18V5h4v13m3 0V5h3v13m2-12 3 11"/></>),
+    feed: (<><path d="M21 11.5a8.3 8.3 0 0 1-8.7 8A9 9 0 0 1 9 19l-5 1 1.3-4.1A7.6 7.6 0 0 1 4 11.5a8.5 8.5 0 0 1 17 0Z"/><path d="M8 11.5h8"/></>),
+    search: (<><circle cx="10.8" cy="10.8" r="5.8"/><path d="m15 15 5 5"/></>),
+    upload: (<><path d="M12 16V4m-4 4 4-4 4 4M5 14v5h14v-5"/></>),
+    arrow: (<><path d="M4 12h15m-5-5 5 5-5 5"/></>),
+    back: (<><path d="M20 12H5m5-5-5 5 5 5"/></>),
+    next: (<><path d="m9 5 7 7-7 7"/></>),
+    prev: (<><path d="m15 5-7 7 7 7"/></>),
+    bookmark: (<><path d="M6 4h12v17l-6-4-6 4z"/></>),
+    list: (<><path d="M9 6h11M9 12h11M9 18h11M4 6h1m-1 6h1m-1 6h1"/></>),
+    settings: (<><path d="m3 17 5-12 5 12M5 13h6m4 4v-5a2.5 2.5 0 1 1 5 0v5m0-2.5h-3a1.5 1.5 0 0 0 0 3h3"/></>),
+    heart: (<><path d="M20.8 8.8c0 4.5-8.8 9.9-8.8 9.9s-8.8-5.4-8.8-9.9a4.7 4.7 0 0 1 8.8-2.3 4.7 4.7 0 0 1 8.8 2.3Z"/></>),
+    note: (<><path d="M11 5H5v14h14v-6m-8 1 1-4 6-6 3 3-6 6z"/></>),
+    quote: (<><path d="M10 6c-5 1-6 4-6 9h6v-5H6m14-4c-5 1-6 4-6 9h6v-5h-4"/></>),
+    user: (<><circle cx="12" cy="8" r="3"/><path d="M5 20v-2c0-4 14-4 14 0v2"/></>),
+    users: (<><circle cx="8.5" cy="8" r="3"/><path d="M2 19v-2c0-4 13-4 13 0v2m1-14a3 3 0 0 1 0 6m2 3c3 .5 4 1.5 4 3v2"/></>),
+    close: (<><path d="m6 6 12 12M18 6 6 18"/></>),
+    plus: (<><path d="M12 5v14M5 12h14"/></>),
+    check: (<><path d="m4 12 5 5 11-11"/></>),
+    lock: (<><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>),
+    more: (<><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" strokeWidth="3"/></>),
+    download: (<><path d="M12 4v12m-4-4 4 4 4-4M5 17v3h14v-3"/></>),
+    book: (<><path d="M6 3h13v18H6a3 3 0 0 1 0-6h13M3 18V6a3 3 0 0 1 3-3m2 4h7"/></>),
+};
+
+export function Icon({name, size = 20}) {
+    return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor"
+        strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{glyphs[name]}</svg>;
+}
+
+export function Link({href, children, onClick, ...props}) {
+    const {navigate} = useApp();
+    return <a href={href} {...props} onClick={event => {
+        onClick?.(event);
+        if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+            event.preventDefault();
+            navigate(href);
+        }
+    }}>{children}</a>;
+}
+
+export function Avatar({user, size = ""}) {
+    if (!user) return <Icon name="user" size={19}/>;
+    return <span className={`avatar ${size}`} aria-hidden="true">{user.avatar ?
+        <img src={user.avatar} referrerPolicy="no-referrer" alt=""/> : Array.from(user.name)[0] || "页"}</span>;
+}
+
+export function BookCover({book, extra = ""}) {
+    const theme = ["ink", "sage", "ochre", "blue", "rose"].includes(book.cover) ? book.cover : "sage";
+    return <span className={`book-cover cover-${theme} ${book.featured && theme === "sage" ? "illustrated-cover" : ""} ${extra}`} aria-hidden="true">
+        <span className="cover-frame"/><span className="cover-ornament"/>
+        <span className="cover-title">{book.title}</span><span className="cover-author">{book.author}</span>
+    </span>;
+}
+
+export function Empty({title, children, icon}) {
+    return <div className="empty-state">{icon && <Icon name={icon} size={38}/>}<h2>{title}</h2>{children}</div>;
+}
+
+export const message = error => error?.message || "无法连接，请重试。";
+
+export function PageError({error}) {
+    return <div className="page"><Empty title="这一页暂时打不开">
+        <p>{message(error)}</p><Link href="/" className="button">返回发现</Link></Empty></div>;
+}

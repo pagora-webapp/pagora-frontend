@@ -6,12 +6,26 @@ Pagora · 页间
 
 *Meet between the lines.*
 
-`templates/reading/index.html` 是页面入口。`static/reading/` 包含发现、书架、读者笔记和阅读器的 ES Modules 与样式。页面由相邻的 `pagora-backend` 提供，页面、`/api/`、`/auth/` 和静态资源共用来源、会话与 CSRF Cookie。
+前端使用 React 和 Vite。页面入口为 `index.html`，发现、书架、读者笔记和阅读器在 `src/`。后端提供用户、授权、导入、阅读和共读 API。
 
-在后端仓库启动 Django 开发服务即可联调。前端工作树位于其他路径时，将 `PAGORA_FRONTEND_ROOT` 指向当前目录。发布前在后端运行 `manage.py collectstatic`，将收集到的静态资源与对应版本的模板一起发布。
+## 本地开发
+
+在 `pagora-backend` 启动 Django 服务，再在本仓库运行以下命令。
 
 ```sh
-npm run check
+npm ci
+npm run dev
 ```
+
+打开 [Vite 开发站](http://127.0.0.1:5173)。Vite 将 `/api/` 和 `/auth/` 转发到 `http://127.0.0.1:8000`。后端使用其他地址时可设置 `PAGORA_DEV_API`。联调 Frienden 时，回调地址须与 Frienden 登记的开发地址一致。
+
+## 生产构建
+
+```sh
+npm ci
+npm run build
+```
+
+Vite 将 SPA 入口和带哈希的静态资源输出到 `dist/`。Django 从该目录返回页面入口并收集静态资源，浏览器经同一域名访问页面和 API。构建产物位于其他路径时，在后端设置 `PAGORA_FRONTEND_DIST`。
 
 [阅读与社交产品设计](docs/product-design.md)

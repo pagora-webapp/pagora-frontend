@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check static/reading/app.js && node --check static/reading/ui.js && node --check static/reading/reader.js"
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "vite": "6.4.1"
   }
 }

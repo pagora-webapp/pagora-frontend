@@ -1,0 +1,234 @@
+import {useEffect, useRef, useState} from "react";
+import {api, urlFor} from "./api";
+import {Avatar, Icon, Link, message, useApp} from "./ui";
+
+export function ModalHost({modal, close}) {
+    const target = useRef(null);
+    useEffect(() => {
+        if (modal && !target.current.open) target.current.showModal();
+        if (!modal && target.current.open) target.current.close();
+    }, [modal]);
+    return <dialog ref={target} aria-labelledby="dialog-title"
+        onCancel={event => { event.preventDefault(); close(); }}
+        onClick={event => { if (event.target === event.currentTarget) close(); }}>
+        {modal && <>
+            <div className="dialog-top"><h2 id="dialog-title">{modal.title}</h2>
+                <button type="button" className="icon-button" aria-label="关闭" onClick={close}><Icon name="close"/></button></div>
+            {modal.content}
+        </>}
+    </dialog>;
+}
+
+export function AuthDialog({afterLogin, invite}) {
+    const {session, setSession, closeModal, toast} = useApp();
+    const [busy, setBusy] = useState(false);
+    async function demo() {
+        setBusy(true);
+        try {
+            const {user} = await api("/api/session/demo/", {method: "POST"});
+            setSession(previous => ({...previous, user}));
+            closeModal();
+            await afterLogin?.();
+        } catch (error) { toast(message(error)); }
+        finally { setBusy(false); }
+    }
+    return <>
+        <p className="muted">使用 Frienden 登录后，可以同步书架和笔记，也可以加入共读。</p>
+        <div className="dialog-actions">
+            <a className="button primary" href={invite ? `/auth/frienden/join/${invite}/` : "/auth/frienden/"}>
+                使用 Frienden 登录 <Icon name="arrow" size={17}/></a>
+            {session.demo && <button className="button" disabled={busy} onClick={demo}>本地体验</button>}
+        </div>
+    </>;
+}
+
+export function useForm(action) {
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    async function submit(event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        setError("");
+        setBusy(true);
+        try { await action(new FormData(form), form); }
+        catch (failure) { setError(message(failure)); }
+        finally { setBusy(false); }
+    }
+    return {busy, error, submit};
+}
+
+export function ImportForm() {
+    const {navigate, closeModal, toast} = useApp();
+    const [filename, setFilename] = useState("");
+    const {busy, error, submit} = useForm(async data => {
+        const {book, duplicate} = await api("/api/books/upload/", {method: "POST", data});
+        closeModal();
+        navigate(urlFor(book.id));
+        toast(duplicate ? "这本书已在书架中" : "已加入书架");
+    });
+    return <form className="dialog-form" encType="multipart/form-data" onSubmit={submit}>
+        <label className="file-picker"><Icon name="upload" size={28}/><span>{filename || "选择电子书"}</span>
+            <small>EPUB、TXT 或 PDF · 最大 25 MB</small>
+            <input type="file" name="file" accept=".epub,.txt,.pdf" required onChange={event => setFilename(event.target.files[0]?.name || "")}/>
+        </label>
+        <div className="form-row"><label>书名<input name="title" maxLength={160} placeholder="自动识别或使用文件名"/></label>
+            <label>作者<input name="author" maxLength={120} placeholder="选填"/></label></div>
+        <p className="muted">导入后仅你可读。你可以从阅读器邀请书友。PDF 将提取可选文字。</p>
+        <p className="form-error" role="alert">{error}</p>
+        <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy}>导入并阅读</button></div>
+    </form>;
+}
+
+export function SearchDialog({books}) {
+    const [query, setQuery] = useState("");
+    const results = books.filter(book => `${book.title} ${book.author}`.toLowerCase().includes(query.trim().toLowerCase()));
+    return <>
+        <label className="search-field"><Icon name="search"/><input type="search" placeholder="输入书名或作者"
+            aria-label="书名或作者" value={query} onChange={event => setQuery(event.target.value)} autoFocus/></label>
+        <div className="search-results">{results.length ? results.map(book =>
+            <Link className="search-result" href={urlFor(book.id)} key={book.id}><Icon name="book" size={19}/>
+                <span><strong>{book.title}</strong><small>{book.author}</small></span><Icon name="arrow" size={17}/></Link>) :
+            <p className="muted">没有匹配的书籍。</p>}</div>
+    </>;
+}
+
+export function AccountDialog() {
+    const {session, setSession, navigate, toast} = useApp();
+    const [busy, setBusy] = useState(false);
+    async function signOut() {
+        setBusy(true);
+        try {
+            await api("/api/session/logout/", {method: "POST"});
+            setSession(previous => ({...previous, user: null}));
+            navigate("/");
+            toast("已退出登录");
+        } catch (error) { toast(message(error)); }
+        finally { setBusy(false); }
+    }
+    return <>
+        <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user?.name}</strong>
+            <p className="muted">{session.user?.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>
+        <div className="dialog-actions"><button className="button" onClick={signOut} disabled={busy}>退出登录</button></div>
+    </>;
+}
+
+export function NoteEditor({note, save}) {
+    const {closeModal, toast} = useApp();
+    const {busy, error, submit} = useForm(async data => {
+        await save({body: data.get("body") ?? "", visibility: data.get("visibility")});
+        closeModal();
+        toast("已保存");
+    });
+    return <form className="dialog-form" onSubmit={submit}>
+        <blockquote>{note.quote}</blockquote>
+        {note.kind === "note" && <label>我的想法<textarea name="body" maxLength={3000} rows={5}
+            placeholder="读到这里，你想到了什么？" defaultValue={note.body} required/></label>}
+        <label>可见范围<select name="visibility" defaultValue={note.visibility || "private"}>
+            <option value="private">仅自己</option><option value="shared">共读可见</option></select></label>
+        <p className="form-error" role="alert">{error}</p>
+        <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy}>保存</button></div>
+    </form>;
+}
+
+function Comments({endpoint, initial, refresh}) {
+    const {session} = useApp();
+    const [comments, setComments] = useState(initial);
+    const {busy, error, submit} = useForm(async (data, form) => {
+        const update = await api(endpoint, {method: "POST", data: {body: data.get("body")}});
+        setComments(update.comments);
+        form.reset();
+        await refresh();
+    });
+    return <>
+        <div className="comments">{comments.length ? comments.map((row, index) =>
+            <div className="comment" key={`${row.created}-${index}`}><Avatar user={row.user}/><div>
+                <strong>{row.user.name}</strong><p>{row.body}</p></div></div>) : <p className="muted">还没有回应。</p>}</div>
+        {session.user ? <form className="dialog-form" onSubmit={submit}>
+            <label>写回应<textarea name="body" rows={3} required maxLength={1000}/></label>
+            <p className="form-error" role="alert">{error}</p><button className="button primary" disabled={busy}>发送回应</button>
+        </form> : <p className="muted">登录后可以回复。</p>}
+    </>;
+}
+
+function DeleteNote({note, endpoint, refresh}) {
+    const {closeModal, toast} = useApp();
+    const [busy, setBusy] = useState(false);
+    async function remove() {
+        setBusy(true);
+        try {
+            await api(endpoint, {method: "DELETE"});
+            closeModal();
+            await refresh();
+            toast("已删除");
+        } catch (error) { toast(message(error)); }
+        finally { setBusy(false); }
+    }
+    return <><p className="muted">这条{note.kind === "bookmark" ? "书签" : "笔记"}及其评论将从页间移除。</p>
+        <div className="dialog-actions"><button className="button" onClick={closeModal}>取消</button>
+            <button className="button danger" onClick={remove} disabled={busy}>删除</button></div></>;
+}
+
+export function NoteCard({note, refresh, feed = false, spotlight = false}) {
+    const {session, askLogin, openModal, toast} = useApp();
+    const [busy, setBusy] = useState(false);
+    const endpoint = `/api/notes/${note.id}/`;
+    const label = {bookmark: "书签", highlight: "划线", note: "想法"}[note.kind];
+    const jump = urlFor(note.book.id, note.chapter, note.start, note.id);
+    async function interact(action) {
+        if (!session.user && action !== "comments") return askLogin();
+        setBusy(true);
+        try {
+            switch (action) {
+                case "like":
+                    await api(endpoint + "reaction/", {method: note.liked ? "DELETE" : "POST"});
+                    await refresh();
+                    break;
+                case "follow":
+                    await api(`/api/readers/${note.user.id}/follow/`, {method: note.followed ? "DELETE" : "POST"});
+                    await refresh();
+                    break;
+                case "comments": {
+                    const path = endpoint + "comments/";
+                    const {comments} = await api(path);
+                    openModal("笔记回应", <Comments endpoint={path} initial={comments} refresh={refresh}/>);
+                    break;
+                }
+                case "edit":
+                    openModal(note.kind === "highlight" ? "设置划线" : "写下想法",
+                        <NoteEditor note={note} save={async data => {
+                            await api(endpoint, {method: "PATCH", data});
+                            await refresh();
+                        }}/>);
+                    break;
+                case "delete":
+                    openModal("删除这条笔记？", <DeleteNote note={note} endpoint={endpoint} refresh={refresh}/>);
+                    break;
+            }
+        } catch (error) { toast(message(error)); }
+        finally { setBusy(false); }
+    }
+    return <article className={`note-card${spotlight ? " spotlight" : ""}`} data-note-id={note.id}>
+        <div className="note-by"><Avatar user={note.user}/><div><strong>{note.user.name}</strong>
+            <small>{feed ? note.book.title : note.chapterTitle} · {label}</small></div>
+            {!note.own && feed && <button className="link-button note-follow" disabled={busy}
+                onClick={() => interact("follow")}>{note.followed ? "已关注" : "关注"}</button>}
+            {note.own && <span className="note-scope">{note.visibility === "private" ?
+                <><Icon name="lock" size={14}/> 私密</> : "共读"}</span>}
+        </div>
+        {note.quote ? <blockquote><Link href={jump}>{note.quote}</Link></blockquote> :
+            <Link href={jump} className="link-button">定位书签 <Icon name="arrow" size={14}/></Link>}
+        {note.body && <p>{note.body}</p>}
+        <div className="note-actions">
+            {note.visibility === "shared" && <>
+                <button className={`icon-button ${note.liked ? "liked" : ""}`} aria-label={note.liked ? "取消喜欢" : "喜欢"}
+                    aria-pressed={note.liked} disabled={busy} onClick={() => interact("like")}><Icon name="heart" size={17}/> {note.likes}</button>
+                <button className="icon-button" aria-label="评论" disabled={busy}
+                    onClick={() => interact("comments")}><Icon name="feed" size={17}/> {note.replies}</button>
+            </>}
+            {note.own && <>
+                {note.kind !== "bookmark" && <button className="link-button" disabled={busy} onClick={() => interact("edit")}>编辑</button>}
+                <button className="link-button" disabled={busy} onClick={() => interact("delete")}>删除</button>
+            </>}
+        </div>
+    </article>;
+}
