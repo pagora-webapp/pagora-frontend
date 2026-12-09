@@ -52,7 +52,7 @@ function startOfColumn(viewport, step, content, column) {
         {offset: Math.max(low, firstRun?.start ?? 0), illustration: null};
 }
 
-export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks, cornerQuotes}, notes) {
+export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks, cornerQuotes}, notes, turn) {
     const [position, setPosition] = useState({page: 0, total: 1, breadth: 1, ready: false});
     const layout = useRef({page: 0, total: 1, breadth: 1, step: 0});
     const fontsReady = useRef(false);
@@ -117,12 +117,14 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         if (!step || destination < 0 || destination >= total) return null;
         const viewport = viewportRef.current;
         const offset = startOfColumn(viewport, step, contentRef.current, destination);
+        const animate = breadth === 2 && turn.begin(viewport, direction);
         layout.current = {page: destination, total, breadth, step};
         setPosition({page: destination, total, breadth, ready: true});
         const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        viewport.scrollTo({left: destination * step, behavior: reduceMotion ? "instant" : "smooth"});
+        viewport.scrollTo({left: destination * step, behavior: breadth === 2 || reduceMotion ? "instant" : "smooth"});
+        if (animate) turn.finish(viewport);
         return {...offset, page: destination + 1};
-    }, [viewportRef, contentRef]);
+    }, [viewportRef, contentRef, turn]);
 
     return {...position, move};
 }

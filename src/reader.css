@@ -101,10 +101,10 @@
 .reader-scroll-extent { position: absolute; top: 0; left: 0; width: var(--reading-extent, 100%); height: 1px; pointer-events: none; }
 .reader-page-viewport[data-ready="false"] .reader-page-columns { opacity: 0; pointer-events: none; }
 .reader-page-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--reader-muted); }
-.reading-paper header { margin-bottom: 26px; break-inside: avoid; break-after: avoid-column; }
-.reading-paper .chapter-header-compact { margin-bottom: 8px; }
+.reader-page-columns > header { margin-bottom: 26px; break-inside: avoid; break-after: avoid-column; }
+.reader-page-columns > .chapter-header-compact { margin-bottom: 8px; }
 .chapter-context { margin-bottom: 6px; font: 550 13px/1.5 var(--serif); color: var(--reader-green); }
-.reading-paper h1 { font: 720 clamp(28px, 4vw, 40px)/1.28 var(--serif); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.reader-page-columns h1 { font: 720 clamp(28px, 4vw, 40px)/1.28 var(--serif); letter-spacing: -.035em; overflow-wrap: anywhere; }
 
 .reader-folio {
     position: relative;
@@ -179,6 +179,7 @@
         padding-inline: 0;
     }
     .reader-running-head { padding-top: 20px; min-height: 52px; font-size: 13px; }
+    .reader { --reader-fold: color-mix(in srgb, var(--reader-surface) 35%, var(--reader-line)); }
     .reading-paper {
         padding: 25px clamp(33px, 4.6vw, 66px) 22px;
         border: 1px solid var(--reader-line);
@@ -186,7 +187,7 @@
         background: linear-gradient(90deg,
             var(--reader-surface) 47%,
             color-mix(in srgb, var(--reader-surface) 87%, var(--reader-line)) 49.9%,
-            var(--reader-line) 50%,
+            var(--reader-fold) 50%,
             color-mix(in srgb, var(--reader-surface) 89%, var(--reader-line)) 50.1%,
             var(--reader-surface) 53%);
     }
@@ -195,8 +196,58 @@
     .reader-menu-trigger { bottom: 5px; }
     .reader-turn-previous { left: calc(-1 * clamp(32px, 3.35vw, 43px)); }
     .reader-turn-next { right: calc(-1 * clamp(32px, 3.35vw, 43px)); }
-    .reader-turn { pointer-events: auto; }
-    .reader-turn:is(:hover, :focus-visible) { opacity: 1; }
+    .reader-turn { opacity: .66; pointer-events: auto; }
+    .reader-turn:is(:hover, :focus-visible) { opacity: 1; color: var(--reader-green); background: var(--reader-soft); }
+
+    .page-turn {
+        position: fixed;
+        z-index: 2;
+        min-height: 0;
+        background: none;
+        pointer-events: none;
+    }
+    .page-turn[data-direction="forward"] { --turn-edge: 50%; --turn-hinge: left; }
+    .page-turn[data-direction="backward"] { --turn-edge: 0%; --turn-hinge: right; }
+    .page-turn-leaf, .page-turn-shadow, .page-turn-held {
+        position: absolute;
+        inset-block: 0;
+        width: 50%;
+    }
+    .page-turn-leaf, .page-turn-shadow {
+        left: var(--turn-edge);
+        transform-origin: var(--turn-hinge) center;
+    }
+    .page-turn-leaf { transform-style: preserve-3d; }
+    .page-turn-shadow { background: linear-gradient(to var(--turn-hinge), transparent, #232218); }
+    .page-turn-front, .page-turn-back {
+        position: absolute;
+        inset: 0;
+        -webkit-backface-visibility: hidden;
+        backface-visibility: hidden;
+    }
+    .page-turn-back { transform: rotateY(180deg); }
+    .page-turn-face {
+        overflow: hidden;
+        background: linear-gradient(to var(--gutter-side), transparent calc(100% - 32px), var(--reader-fold)),
+            var(--reader-surface);
+    }
+    .page-turn-face[data-side="left"] {
+        --gutter-side: right;
+        border-radius: 5px 0 0 5px;
+        box-shadow: inset 1px 0 var(--reader-line), inset 0 1px var(--reader-line), inset 0 -1px var(--reader-line);
+    }
+    .page-turn-face[data-side="right"] {
+        --gutter-side: left;
+        border-radius: 0 5px 5px 0;
+        box-shadow: inset -1px 0 var(--reader-line), inset 0 1px var(--reader-line), inset 0 -1px var(--reader-line);
+    }
+    .page-turn-held[data-side="left"] { left: 0; }
+    .page-turn-held[data-side="right"] { left: 50%; }
+    .page-turn-face > .reader-page-columns { position: absolute; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .page-turn { display: none; }
 }
 
 @media (max-width: 650px), (pointer: coarse) {

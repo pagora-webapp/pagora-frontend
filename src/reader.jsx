@@ -8,6 +8,7 @@ import {ReaderPanels} from "./reader-panels";
 import {localReadingPosition, useReadingProgress} from "./reader-progress";
 import {ReadingSpread} from "./reader-spread";
 import {locateEntry} from "./reader-toc";
+import {useSpreadTurn} from "./reader-turn";
 import {useResource} from "./resource";
 import {ShareBookForm, ShareExcerptForm} from "./sharing";
 import {Icon, PageError, message, useApp} from "./ui";
@@ -49,6 +50,8 @@ export function Reader({bookId, params}) {
     const path = `/api/books/${bookId}/`;
     const load = useCallback((key, options) => loadBook(owner, key, options), [owner]);
     const {data, error} = useResource(path, load, peekBook(owner, path));
+    const turnHost = useRef(null);
+    const turn = useSpreadTurn(turnHost);
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在打开电子书…</p>;
     const {chapters} = data;
@@ -64,11 +67,14 @@ export function Reader({bookId, params}) {
     const chapterNo = useRequested ? chapter.number : start?.chapter ?? readable[0]?.number;
     if (chapterNo === undefined) return <PageError error={new Error("这本书还没有可读的章节。")}/>;
     const startOffset = !useRequested && chapterNo === start?.chapter ? start.offset : 0;
-    return <ReadingChapter path={path} book={book} chapters={readable} toc={toc} chapterNo={chapterNo} data={data}
-        params={params} startOffset={startOffset}/>;
+    return <>
+        <ReadingChapter key={params.toString()} path={path} book={book} chapters={readable} toc={toc} chapterNo={chapterNo}
+            data={data} params={params} startOffset={startOffset} turn={turn}/>
+        <div ref={turnHost} aria-hidden="true"/>
+    </>;
 }
 
-function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, data: bookData}) {
+function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, data: bookData}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const chapterPath = path + `chapters/${chapterNo}/`;
@@ -105,10 +111,10 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在读取正文…</p>;
     return <ReadingView path={path} initialBook={book} chapters={chapters} toc={toc} chapter={data} cacheState={cacheState}
-        retryCache={() => cacheBook(owner, path, bookData, chapterNo)} params={params} startOffset={startOffset}/>;
+        retryCache={() => cacheBook(owner, path, bookData, chapterNo)} params={params} startOffset={startOffset} turn={turn}/>;
 }
 
-function ReadingView({path, initialBook, chapters, toc, chapter, params, startOffset, cacheState, retryCache}) {
+function ReadingView({path, initialBook, chapters, toc, chapter, params, startOffset, cacheState, retryCache, turn}) {
     const {session, askLogin, openModal, closeModal, navigate, toast, readerPreferences} = useApp();
     const {settings, theme, update: updateSettings} = readerPreferences;
     const [book, setBook] = useState(initialBook);
@@ -135,7 +141,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
     const initialPositionSaved = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
-    const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations);
+    const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn);
     const {page, total, breadth, ready} = status;
     const {save, schedule, pause} = useReadingProgress(path, initialBook.id, chapter.number, anchor, saved);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
@@ -149,6 +155,10 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     useLayoutEffect(() => {
         window.scrollTo(0, 0);
     }, []);
+
+    useLayoutEffect(() => {
+        if (ready) turn.finish(viewport.current);
+    }, [ready, turn]);
 
     useEffect(() => {
         document.title = `${book.title} · 页间`;
@@ -170,7 +180,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     }, [ready, page, initialBook, params, explicitOffset, chapter.number, originOffset, originIllustration, save, toast]);
 
     const flip = useCallback(direction => {
-        if (!ready) return;
+        if (!ready || turn.busy()) return;
         const position = move(direction);
         if (position) {
             anchor.current = position;
@@ -181,9 +191,10 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         const destination = direction > 0 ? next : previous;
         if (destination) {
             const link = urlFor(initialBook.id, destination.number);
+            turn.begin(viewport.current, direction);
             navigate(direction < 0 ? `${link}&end=1` : link);
         }
-    }, [ready, move, schedule, next, previous, initialBook.id, navigate]);
+    }, [ready, turn, move, schedule, next, previous, initialBook.id, navigate]);
 
     const closePanel = useCallback(() => setPanel(null), []);
     const showMenu = useCallback(() => setPanel("menu"), []);

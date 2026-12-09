@@ -124,7 +124,7 @@ function App() {
         <main id="app" tabIndex={-1} aria-busy={!session && !sessionError}>
             {sessionError ? <PageError error={sessionError}/> :
                 !session ? <p className="boot">正在打开页间…</p> :
-                section === "read" ? <Reader key={`${route}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
+                section === "read" ? <Reader key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
                 (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"}/> :
                 <LibraryPage key={`${route}:${session.user?.id || ""}`} page={section}
                     imported={url.searchParams.has("imported") || url.searchParams.has("uploads")}/>}
