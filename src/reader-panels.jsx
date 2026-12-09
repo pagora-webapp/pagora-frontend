@@ -41,7 +41,7 @@ function ReaderSettings({settings, update}) {
     const change = (key, value) => update({...settings, [key]: value});
     return <div className="reader-setting-list">
         <fieldset><legend>纸张</legend><div className="reader-paper-options">
-            {[["paper", "米纸"], ["plain", "白纸"], ["night", "夜读"]].map(([theme, label]) =>
+            {[["system", "跟随外观"], ["paper", "米纸"], ["plain", "白纸"], ["night", "夜读"]].map(([theme, label]) =>
                 <button type="button" key={theme} data-paper={theme} aria-pressed={settings.theme === theme}
                     onClick={() => change("theme", theme)}>{label}</button>)}
         </div></fieldset>

@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {api, apiUrl, urlFor} from "./api";
+import {rememberSession} from "./offline-books";
 import {Modal} from "./surfaces";
 import {Avatar, Icon, Link, message, useApp} from "./ui";
 
@@ -14,6 +15,7 @@ export function AuthDialog({afterLogin}) {
         setBusy(true);
         try {
             const {user} = await api("/api/session/demo/", {method: "POST"});
+            rememberSession({...session, user});
             setSession(previous => ({...previous, user}));
             closeModal();
             await afterLogin?.();
@@ -47,23 +49,54 @@ export function useForm(action) {
 
 export function ImportForm() {
     const {navigate, closeModal, toast} = useApp();
-    const [filename, setFilename] = useState("");
+    const fileInput = useRef(null);
+    const [file, setFile] = useState(null);
+    const [dragging, setDragging] = useState(false);
+    const [fileError, setFileError] = useState("");
+    function choose(next) {
+        if (!next) return;
+        if (!/\.(epub|txt|pdf)$/i.test(next.name) || next.size > 25 * 1024 * 1024 || !next.size) {
+            setFileError("请选择不超过 25 MB 的 EPUB、TXT 或 PDF 文件。");
+            return;
+        }
+        setFileError("");
+        setFile(next);
+    }
     const {busy, error, submit} = useForm(async data => {
+        if (!file) return;
+        data.set("file", file);
         const {book, duplicate} = await api("/api/books/upload/", {method: "POST", data});
         closeModal();
         navigate(`/shelf/?imported=${book.id}`);
         toast(duplicate ? "这本书已在书架中" : "已加入书架");
     });
-    return <form className="dialog-form" encType="multipart/form-data" onSubmit={submit}>
-        <label className="file-picker"><Icon name="upload" size={28}/><span>{filename || "选择电子书"}</span>
-            <small>EPUB、TXT 或 PDF · 最大 25 MB</small>
-            <input type="file" name="file" accept=".epub,.txt,.pdf" required onChange={event => setFilename(event.target.files[0]?.name || "")}/>
-        </label>
-        <div className="form-row"><label>书名<input name="title" maxLength={160} placeholder="自动识别或使用文件名"/></label>
-            <label>作者<input name="author" maxLength={120} placeholder="选填"/></label></div>
-        <p className="muted">新导入的书默认私密。你可以在书架设置可见性。</p>
-        <p className="form-error" role="alert">{error}</p>
-        <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "正在导入…" : "导入到书架"}</button></div>
+    return <form className="dialog-form import-form" onSubmit={submit}>
+        <div className="import-file" data-dragging={dragging} onDragOver={event => {
+            event.preventDefault();
+            if (!busy) setDragging(true);
+        }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
+            onDrop={event => {
+                event.preventDefault();
+                setDragging(false);
+                if (!busy) choose(event.dataTransfer.files[0]);
+            }}>
+            <Icon name={file ? "book" : "upload"} size={30}/>
+            <div><strong>{file?.name || "选择或拖入电子书"}</strong>
+                <p>{file ? new Intl.NumberFormat("zh-CN", {style: "unit", unit: file.size < 1048576 ? "kilobyte" : "megabyte",
+                    maximumFractionDigits: 1}).format(file.size / (file.size < 1048576 ? 1024 : 1048576)) : "EPUB、TXT、PDF · 最多 25 MB"}</p></div>
+            <button type="button" className="button" disabled={busy} onClick={() => fileInput.current.click()}>
+                {file ? "更换" : "选文件"}</button>
+            <input ref={fileInput} type="file" accept=".epub,.txt,.pdf" hidden onChange={event => {
+                choose(event.target.files[0]);
+                event.target.value = "";
+            }}/>
+        </div>
+        <div className="form-row"><label>书名<input name="title" maxLength={160} disabled={busy} placeholder="自动识别或使用文件名"/></label>
+            <label>作者<input name="author" maxLength={120} disabled={busy} placeholder="选填"/></label></div>
+        <p className="import-privacy muted"><Icon name="lock" size={16}/> 默认私密，可在「书架 → 我的上传」编辑。</p>
+        <p className="form-error" role="alert">{fileError || error}</p>
+        <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy || !file || Boolean(fileError)}>
+            {busy ? "正在导入…" : "导入到书架"}</button></div>
     </form>;
 }
 
@@ -77,29 +110,6 @@ export function SearchDialog({books}) {
             <Link className="search-result" href={urlFor(book.id)} key={book.id}><Icon name="book" size={19}/>
                 <span><strong>{book.title}</strong><small>{book.author}</small></span><Icon name="arrow" size={17}/></Link>) :
             <p className="muted">没有匹配的书籍。</p>}</div>
-    </>;
-}
-
-export function AccountDialog() {
-    const {session, setSession, navigate, toast} = useApp();
-    const [busy, setBusy] = useState(false);
-    async function signOut() {
-        setBusy(true);
-        try {
-            await api("/api/session/logout/", {method: "POST"});
-            setSession(previous => ({...previous, user: null}));
-            navigate("/");
-            toast("已退出登录");
-        } catch (error) { toast(message(error)); }
-        finally { setBusy(false); }
-    }
-    return <>
-        <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user?.name}</strong>
-            <p className="muted">{session.user?.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>
-        <div className="dialog-actions">
-            {session.frienden && !session.user?.demo && <Link className="button" href="/friends/">管理 Frienden 空间</Link>}
-            <button className="button" onClick={signOut} disabled={busy}>退出登录</button>
-        </div>
     </>;
 }
 

@@ -1,0 +1,207 @@
+import {api, apiUrl} from "./api";
+import {loadChapter} from "./reader-content";
+
+const prefix = "pagora-books-v1-";
+const ownerKey = "pagora-offline-owner";
+const metadata = new Map();
+const chapters = new Map();
+const loading = new Map();
+const downloads = new Map();
+
+export const libraryPath = "/api/library/";
+export const canUseOffline = error => error instanceof TypeError || error.status >= 500;
+const address = path => new URL("/__pagora_offline" + path, location.origin).href;
+const namespace = owner => prefix + (owner ?? "guest");
+const memoryKey = (owner, path) => namespace(owner) + path;
+
+async function read(owner, path) {
+    if (!("caches" in window)) return undefined;
+    return (await caches.open(namespace(owner))).match(address(path));
+}
+
+async function put(owner, path, response) {
+    await (await caches.open(namespace(owner))).put(address(path), response);
+}
+
+const readJSON = async (owner, path) => (await read(owner, path))?.json();
+const putJSON = (owner, path, value) => put(owner, path, new Response(JSON.stringify(value)));
+
+export async function rememberSession(session) {
+    const owner = session.user?.id ?? "guest";
+    try {
+        const previous = localStorage.getItem(ownerKey);
+        if (previous && previous !== String(owner)) {
+            for (const [key, task] of downloads) if (key.startsWith(namespace(previous) + "/")) task.abort();
+            for (const cache of [metadata, chapters]) {
+                for (const key of cache.keys()) if (key.startsWith(namespace(previous) + "/")) cache.delete(key);
+            }
+            await caches.delete(namespace(previous));
+        }
+        const user = session.user && {id: session.user.id, name: session.user.name, demo: session.user.demo};
+        await putJSON(owner, "/session", {user, frienden: session.frienden, demo: session.demo, offline: true});
+        localStorage.setItem(ownerKey, String(owner));
+    } catch { /* reading online still works */ }
+}
+
+export async function restoreOfflineSession() {
+    try {
+        const owner = localStorage.getItem(ownerKey);
+        return owner && await readJSON(owner, "/session");
+    } catch { return null; }
+}
+
+export function peekBook(owner, path) {
+    return metadata.get(memoryKey(owner, path));
+}
+
+export async function loadBook(owner, path, {signal}) {
+    try {
+        const data = await api(path, {signal});
+        metadata.set(memoryKey(owner, path), data);
+        // Only completed downloads are advertised to the offline shelf.
+        const complete = await read(owner, path + "complete").catch(() => null);
+        if (complete) putJSON(owner, path, data).catch(() => {});
+        return data;
+    } catch (error) {
+        if (canUseOffline(error)) {
+            const data = await readJSON(owner, path).catch(() => null);
+            if (data && await read(owner, path + "complete").catch(() => null)) return data;
+        }
+        throw error;
+    }
+}
+
+export async function loadLibrary(owner, path, {signal}) {
+    try {
+        const data = await api(path, {signal});
+        putJSON(owner, path, data).catch(() => {});
+        return data;
+    } catch (error) {
+        if (canUseOffline(error)) {
+            const cache = await caches.open(namespace(owner)).catch(() => null);
+            if (!cache) throw error;
+            const keys = await cache.keys();
+            const saved = await Promise.all(keys.map(async key => {
+                const match = /^\/__pagora_offline(\/api\/books\/[a-f\d-]+\/)complete$/i.exec(new URL(key.url).pathname);
+                return match && (await readJSON(owner, match[1]))?.book;
+            }));
+            const data = await readJSON(owner, path).catch(() => null);
+            const current = new Map([...(data?.catalog ?? []), ...(data?.shelf ?? [])].map(book => [book.id, book]));
+            const catalog = saved.filter(Boolean).map(book => current.get(book.id) || book);
+            return {offline: true, featured: [], catalog, shelf: catalog};
+        }
+        throw error;
+    }
+}
+
+export function peekChapter(owner, path) {
+    const value = chapters.get(memoryKey(owner, path));
+    if (value && value.staleAt > Date.now()) return value.body;
+}
+
+function combineChapter(details, payload) {
+    return {...details, ...payload, images: payload.images.map(image => ({...image, ...details.imageMetadata?.[image.key]}))};
+}
+
+function contentURL(bookPath, details) {
+    return new URL(details.content, apiUrl(bookPath)).href;
+}
+
+export function openChapter(owner, path) {
+    const key = memoryKey(owner, path);
+    const ready = peekChapter(owner, path);
+    if (ready) return Promise.resolve(ready);
+    if (loading.has(key)) return loading.get(key);
+    const task = (async () => {
+        let details;
+        try {
+            details = await api(path);
+        } catch (error) {
+            if (!canUseOffline(error)) throw error;
+            const cached = await readJSON(owner, path).catch(() => null);
+            if (cached) return {...cached, offline: true};
+            throw error;
+        }
+        let body = await readJSON(owner, path).catch(() => null);
+        if (body) {
+            body = {...body, notes: details.notes};
+        } else {
+            body = combineChapter(details, await loadChapter(contentURL(path, details), {}));
+        }
+        delete body.content;
+        chapters.set(key, {body, staleAt: Date.now() + 60000});
+        return body;
+    })();
+    loading.set(key, task);
+    const clear = () => { if (loading.get(key) === task) loading.delete(key); };
+    task.then(clear, clear);
+    return task;
+}
+
+export function updateChapterNotes(owner, path, notes) {
+    const key = memoryKey(owner, path);
+    const cached = chapters.get(key);
+    if (cached) cached.body = {...cached.body, notes};
+}
+
+export async function offlineImage(owner, path) {
+    const response = await read(owner, path);
+    return response?.blob();
+}
+
+function announce(owner, path, state) {
+    window.dispatchEvent(new CustomEvent("pagora-book-cache", {detail: {owner, path, state}}));
+}
+
+export async function offlineStatus(owner, path) {
+    if (downloads.has(memoryKey(owner, path))) return "downloading";
+    return await read(owner, path + "complete") ? "ready" : "";
+}
+
+export function cacheBook(owner, path, data, current) {
+    if (!("caches" in window) || !navigator.onLine) return;
+    const key = memoryKey(owner, path);
+    if (downloads.has(key)) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    downloads.set(key, controller);
+    async function download() {
+        if (await read(owner, path + "complete")) {
+            announce(owner, path, "ready");
+            return;
+        }
+        announce(owner, path, "downloading");
+        const manifest = await api(path + "offline/", {signal});
+        const order = [...manifest.chapters].sort((a, b) => Math.abs(a.number - current) - Math.abs(b.number - current));
+        const jobs = order.map(details => async () => {
+            const chapterPath = path + `chapters/${details.number}/`;
+            if (await read(owner, chapterPath)) return;
+            const cached = peekChapter(owner, chapterPath);
+            const body = cached || combineChapter(details, await loadChapter(contentURL(path, details), {signal}));
+            signal.throwIfAborted();
+            const {content: _signedUrl, ...reading} = body;
+            await putJSON(owner, chapterPath, {...reading, notes: cached?.notes ?? []});
+        });
+        for (const [asset, url] of Object.entries(manifest.images)) jobs.push(async () => {
+            const imagePath = path + "images/" + asset + "/";
+            if (await read(owner, imagePath)) return;
+            const target = new URL(url, apiUrl(path));
+            const credentials = target.origin === new URL(apiUrl("/")).origin ? "include" : "omit";
+            const response = await fetch(target, {signal, credentials, referrerPolicy: "no-referrer"});
+            if (!response.ok) throw new Error("无法缓存书籍插图");
+            signal.throwIfAborted();
+            await put(owner, imagePath, response);
+        });
+        await Promise.all(Array.from({length: Math.min(jobs.length, 3)}, async () => {
+            while (jobs.length && !signal.aborted) await jobs.shift()();
+        }));
+        signal.throwIfAborted();
+        await putJSON(owner, path, data);
+        await putJSON(owner, path + "complete", true);
+        announce(owner, path, "ready");
+    }
+    download().catch(() => {
+        if (!signal.aborted) announce(owner, path, "error");
+        controller.abort();
+    }).finally(() => { if (downloads.get(key) === controller) downloads.delete(key); });
+}

@@ -30,6 +30,9 @@ const glyphs = {
     more: (<><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" strokeWidth="3"/></>),
     download: (<><path d="M12 4v12m-4-4 4 4 4-4M5 17v3h14v-3"/></>),
     book: (<><path d="M6 3h13v18H6a3 3 0 0 1 0-6h13M3 18V6a3 3 0 0 1 3-3m2 4h7"/></>),
+    moon: (<><path d="M20.7 15A9 9 0 0 1 9 3.3 9 9 0 1 0 20.7 15Z"/></>),
+    copy: (<><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></>),
+    share: (<><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2"/></>),
 };
 
 export function Icon({name, size = 20}) {

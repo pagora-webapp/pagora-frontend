@@ -23,7 +23,9 @@ export async function api(path, {method = "GET", data, keepalive = false, signal
     try {
         result = await response.json();
     } catch {
-        throw new Error("服务暂时不可用，请稍后再试。");
+        const error = new Error("服务暂时不可用，请稍后再试。");
+        error.status = response.status;
+        throw error;
     }
     if (!response.ok) {
         const error = new Error(result.error || "暂时无法完成，请稍后重试。");
