@@ -1,22 +1,10 @@
 import {useEffect, useRef, useState} from "react";
 import {api, urlFor} from "./api";
+import {Modal} from "./surfaces";
 import {Avatar, Icon, Link, message, useApp} from "./ui";
 
 export function ModalHost({modal, close}) {
-    const target = useRef(null);
-    useEffect(() => {
-        if (modal && !target.current.open) target.current.showModal();
-        if (!modal && target.current.open) target.current.close();
-    }, [modal]);
-    return <dialog ref={target} aria-labelledby="dialog-title"
-        onCancel={event => { event.preventDefault(); close(); }}
-        onClick={event => { if (event.target === event.currentTarget) close(); }}>
-        {modal && <>
-            <div className="dialog-top"><h2 id="dialog-title">{modal.title}</h2>
-                <button type="button" className="icon-button" aria-label="关闭" onClick={close}><Icon name="close"/></button></div>
-            {modal.content}
-        </>}
-    </dialog>;
+    return <Modal title={modal?.title} open={Boolean(modal)} close={close}>{modal?.content}</Modal>;
 }
 
 export function AuthDialog({afterLogin, invite}) {

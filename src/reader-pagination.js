@@ -15,8 +15,7 @@ function textRuns(content) {
     return {runs, length: end};
 }
 
-function columnAt(viewport, width, runs, offset) {
-    if (offset <= 0) return 0;
+function columnAt(viewport, step, runs, offset) {
     const range = document.createRange();
     const left = viewport.getBoundingClientRect().left - viewport.scrollLeft;
     for (const run of runs) {
@@ -26,35 +25,36 @@ function columnAt(viewport, width, runs, offset) {
         range.setStart(run.node, start);
         range.setEnd(run.node, start + run.characters[index].length);
         const box = range.getBoundingClientRect();
-        if (box.height) return Math.max(0, Math.floor((box.left - left + 0.5) / width));
+        if (box.height) return Math.max(0, Math.floor((box.left - left + 0.5) / step));
     }
-    return Math.max(0, Math.round(viewport.scrollWidth / width) - 1);
+    return null;
 }
 
-function illustrationColumn(viewport, width, element) {
+function illustrationColumn(viewport, step, element) {
     const left = element.getBoundingClientRect().left - viewport.getBoundingClientRect().left + viewport.scrollLeft;
-    return Math.max(0, Math.floor((left + 0.5) / width));
+    return Math.max(0, Math.floor((left + 0.5) / step));
 }
 
-function startOfColumn(viewport, width, content, column) {
+function startOfColumn(viewport, step, content, column) {
     if (!column) return {offset: 0, illustration: null};
     const {runs, length} = textRuns(content);
     let low = 0, high = Math.max(0, length - 1);
     while (low < high) {
         const middle = Math.floor((low + high) / 2);
-        if (columnAt(viewport, width, runs, middle) < column) low = middle + 1;
+        if ((columnAt(viewport, step, runs, middle) ?? Infinity) < column) low = middle + 1;
         else high = middle;
     }
     const figure = [...content.querySelectorAll("[data-illustration]")].find(element =>
-        illustrationColumn(viewport, width, element) === column &&
-        (Number(element.dataset.offset) <= low || columnAt(viewport, width, runs, low) < column));
+        illustrationColumn(viewport, step, element) === column &&
+        (Number(element.dataset.offset) <= low || (columnAt(viewport, step, runs, low) ?? -1) < column));
+    const firstRun = runs.find(run => run.end > low);
     return figure ? {offset: Number(figure.dataset.offset), illustration: Number(figure.dataset.illustration)} :
-        {offset: low, illustration: null};
+        {offset: Math.max(low, firstRun?.start ?? 0), illustration: null};
 }
 
 export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks}, notes) {
-    const [position, setPosition] = useState({page: 0, total: 1, ready: false});
-    const layout = useRef({page: 0, total: 1, width: 0});
+    const [position, setPosition] = useState({page: 0, total: 1, breadth: 1, ready: false});
+    const layout = useRef({page: 0, total: 1, breadth: 1, step: 0});
     const fontsReady = useRef(false);
     const measure = useCallback(() => {
         const viewport = viewportRef.current;
@@ -63,17 +63,25 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         if (!viewport || !columns || !content) return;
         const width = columns.getBoundingClientRect().width;
         if (!width) return;
-        const total = Math.max(1, Math.round(viewport.scrollWidth / width));
-        const {runs} = textRuns(content);
-        const figure = anchor.current.illustration === null ? null :
-            content.querySelector(`[data-illustration="${anchor.current.illustration}"]`);
-        const page = anchor.current.end ? total - 1 : Math.min(total - 1, figure ?
-            illustrationColumn(viewport, width, figure) : columnAt(viewport, width, runs, anchor.current.offset));
-        layout.current = {page, total, width};
-        viewport.scrollTo({left: page * width, behavior: "instant"});
+        const {columnGap, columnCount} = getComputedStyle(columns);
+        const breadth = Number(columnCount) || 1;
+        const step = (width + (parseFloat(columnGap) || 0)) / breadth;
+        const {runs, length} = textRuns(content);
+        const figures = [...content.querySelectorAll("[data-illustration]")];
+        const lastText = columnAt(viewport, step, runs, length - 1) ?? 0;
+        const last = figures.reduce((page, image) => Math.max(page, illustrationColumn(viewport, step, image)), lastText);
+        const total = last + 1;
+        const figure = figures[anchor.current.illustration ?? -1];
+        const target = anchor.current.end ? last : figure ? illustrationColumn(viewport, step, figure) :
+            anchor.current.offset === 0 ? 0 : columnAt(viewport, step, runs, anchor.current.offset) ?? last;
+        const page = Math.floor(Math.min(last, target) / breadth) * breadth;
+        const lastSpread = Math.floor(last / breadth) * breadth;
+        viewport.style.setProperty("--reading-extent", `${Math.ceil(lastSpread * step + width)}px`);
+        layout.current = {page, total, breadth, step};
+        viewport.scrollTo({left: page * step, behavior: "instant"});
         const ready = fontsReady.current;
-        setPosition(previous => previous.page === page && previous.total === total && previous.ready === ready ? previous :
-            {page, total, ready});
+        setPosition(previous => previous.page === page && previous.total === total && previous.breadth === breadth && previous.ready === ready ? previous :
+            {page, total, breadth, ready});
     }, [viewportRef, columnsRef, contentRef, anchor]);
 
     useLayoutEffect(() => {
@@ -104,15 +112,15 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
     useLayoutEffect(measure, [measure, size, spacing, showMarks, notes]);
 
     const move = useCallback(direction => {
-        const {page, total, width} = layout.current;
-        const destination = page + direction;
-        if (!width || destination < 0 || destination >= total) return null;
+        const {page, total, breadth, step} = layout.current;
+        const destination = page + direction * breadth;
+        if (!step || destination < 0 || destination >= total) return null;
         const viewport = viewportRef.current;
-        const offset = startOfColumn(viewport, width, contentRef.current, destination);
-        layout.current = {page: destination, total, width};
-        setPosition({page: destination, total, ready: true});
+        const offset = startOfColumn(viewport, step, contentRef.current, destination);
+        layout.current = {page: destination, total, breadth, step};
+        setPosition({page: destination, total, breadth, ready: true});
         const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        viewport.scrollTo({left: destination * width, behavior: reduceMotion ? "instant" : "smooth"});
+        viewport.scrollTo({left: destination * step, behavior: reduceMotion ? "instant" : "smooth"});
         return offset;
     }, [viewportRef, contentRef]);
 

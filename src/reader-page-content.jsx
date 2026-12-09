@@ -24,7 +24,7 @@ function Illustration({image, index, path, viewport, ready}) {
 }
 
 export const PageText = memo(function PageText({chapter, leadWithSourceHeading, notes, showMarks, focus, contentRef, path, viewport, ready}) {
-    const {text, headings, images} = chapter;
+    const {text, headings = [], images} = chapter;
     const letters = Array.from(text);
     const marks = notes.filter(note => (showMarks || note.own) && note.end > note.start);
     let offset = 0, nextImage = 0;

@@ -4,9 +4,11 @@ import {api, urlFor} from "./api";
 import {AccountDialog, AuthDialog, ImportForm, ModalHost, NoteCard, SearchDialog} from "./overlays";
 import {Reader} from "./reader";
 import {useResource} from "./resource";
+import {Toast} from "./surfaces";
 import {AppContext, Avatar, BookCover, Empty, Icon, Link, PageError, message, useApp} from "./ui";
 import "@fontsource-variable/noto-serif-sc";
 import "./app.css";
+import "./reader.css";
 
 const navigation = [["/", "explore", "发现"], ["/shelf/", "shelf", "书架"], ["/feed/", "feed", "读者笔记"]];
 const authMessages = {
@@ -67,7 +69,6 @@ function App() {
     const [section, key] = url.pathname.split("/").filter(Boolean);
     useEffect(() => {
         const reading = section === "read";
-        document.body.classList.toggle("reading-mode", reading);
         if (!reading) {
             document.title = "Pagora · 页间";
             window.scrollTo(0, 0);
@@ -75,7 +76,7 @@ function App() {
     }, [section, route]);
     return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast, startImport}}>
         <a className="skip" href="#app">进入主要内容</a>
-        {session && <Header path={url.pathname}/>}
+        {session && section !== "read" && <Header path={url.pathname}/>}
         <main id="app" tabIndex={-1} aria-busy={!session && !sessionError}>
             {sessionError ? <PageError error={sessionError}/> :
                 !session ? <p className="boot">正在打开页间…</p> :
@@ -85,7 +86,7 @@ function App() {
                 <LibraryPage key={`${section || "home"}:${session.user?.id || ""}`} page={section}/>}
         </main>
         <ModalHost modal={modal} close={closeModal}/>
-        <div id="toast" role="status" aria-live="polite" className={notice ? "visible" : ""}>{notice}</div>
+        <Toast message={notice}/>
     </AppContext.Provider>;
 }
 

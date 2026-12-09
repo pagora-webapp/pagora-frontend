@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {urlFor} from "./api";
 import {Link} from "./ui";
 
@@ -16,21 +16,21 @@ export function locateEntry(items, chapter, offset, parents = []) {
     return best;
 }
 
-export function ReadingContents({bookId, items, activePath, visible}) {
+export function ReadingContents({bookId, items, activePath, onNavigate}) {
     const [toggled, setToggled] = useState({});
     const container = useRef(null);
     const activeKey = activePath.join(".");
-    useLayoutEffect(() => {
-        if (!visible) return;
-        const root = container.current;
-        const row = root.querySelector('[aria-current="location"]');
-        if (!row) return;
-        const view = root.getBoundingClientRect();
-        const target = row.getBoundingClientRect();
-        if (target.top < view.top || target.bottom > view.bottom) {
-            root.scrollTop += target.top - view.top - view.height / 3;
-        }
-    }, [activeKey, visible]);
+    useEffect(() => {
+        const frame = requestAnimationFrame(() => {
+            const root = container.current;
+            const row = root.querySelector('[aria-current="location"]');
+            if (!row) return;
+            const view = root.getBoundingClientRect();
+            const target = row.getBoundingClientRect();
+            if (target.top < view.top || target.bottom > view.bottom) root.scrollTop += target.top - view.top - view.height / 3;
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [activeKey]);
 
     function branch(entries, parent = []) {
         return <ol className="toc-list">{entries.map((item, index) => {
@@ -49,7 +49,7 @@ export function ReadingContents({bookId, items, activePath, visible}) {
                             <path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5"/>
                         </svg>
                     </button> : <span className="toc-spacer" aria-hidden="true"/>}
-                    <Link href={urlFor(bookId, item.chapter, item.offset || undefined)}
+                    <Link href={urlFor(bookId, item.chapter, item.offset || undefined)} onClick={onNavigate}
                         aria-current={active ? "location" : undefined}>{item.title}</Link>
                 </div>
                 {group && open && branch(item.children, path)}
