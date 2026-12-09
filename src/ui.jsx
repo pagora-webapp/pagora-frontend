@@ -33,6 +33,7 @@ const glyphs = {
     moon: (<><path d="M20.7 15A9 9 0 0 1 9 3.3 9 9 0 1 0 20.7 15Z"/></>),
     copy: (<><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></>),
     share: (<><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2"/></>),
+    refresh: (<><path d="M20 6v5h-5M4 18v-5h5M5.9 8a7 7 0 0 1 11.5-2L20 9M4 15l2.6 3A7 7 0 0 0 18 16"/></>),
 };
 
 export function Icon({name, size = 20}) {

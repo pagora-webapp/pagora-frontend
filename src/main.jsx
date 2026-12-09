@@ -2,13 +2,13 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api, urlFor} from "./api";
 import {BookTiles, Shelf} from "./bookshelf";
-import {InstallNotice, useInstallation} from "./install";
+import {InstallNotice, UpdateNotice, useInstallation} from "./install";
 import {installMobileInteractions} from "./mobile-interactions";
 import {AuthDialog, ImportForm, ModalHost, SearchDialog} from "./overlays";
 import {AccountDrawer} from "./account";
-import {useAppearance} from "./appearance";
+import {useAppearance, usePageTheme} from "./appearance";
 import {FriendsPage} from "./friends";
-import {Reader} from "./reader";
+import {Reader, useReaderPreferences} from "./reader";
 import {useResource} from "./resource";
 import {SharedContent} from "./sharing";
 import {canUseOffline, libraryPath, loadLibrary, rememberSession, restoreOfflineSession} from "./offline-books";
@@ -40,6 +40,7 @@ function App() {
     const toastTimer = useRef();
     const installation = useInstallation();
     const appearance = useAppearance();
+    const readerPreferences = useReaderPreferences(appearance.dark);
     const openAccount = useCallback(section => {
         setModal(null);
         setAccount(section || "main");
@@ -105,8 +106,10 @@ function App() {
 
     const url = new URL(route, location.origin);
     const [section, key] = url.pathname.split("/").filter(Boolean);
+    usePageTheme(appearance.dark, section === "read" ? readerPreferences.theme : null);
     const shareType = url.searchParams.has("excerpt") ? "excerpt" : url.searchParams.has("book") ? "book" : null;
     const shareId = !section && shareType ? url.searchParams.get(shareType) : null;
+    const creditId = shareType === "book" ? url.searchParams.get("share") : null;
     useEffect(() => {
         const reading = section === "read";
         if (!reading) {
@@ -115,7 +118,7 @@ function App() {
         }
     }, [section, route]);
     return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast,
-        startImport, installation, appearance, openAccount, closeAccount}}>
+        startImport, installation, appearance, readerPreferences, openAccount, closeAccount}}>
         <a className="skip" href="#app">进入主要内容</a>
         {session && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
         <main id="app" tabIndex={-1} aria-busy={!session && !sessionError}>
@@ -127,10 +130,11 @@ function App() {
                     imported={url.searchParams.has("imported") || url.searchParams.has("uploads")}/>}
         </main>
         {session && <AccountDrawer section={account}/>}
-        {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}`} type={shareType}
-            id={shareId} close={() => navigate("/", {replace: true})}/>}
+        {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}:${creditId}`} type={shareType}
+            id={shareId} creditId={creditId} close={() => navigate("/", {replace: true})}/>}
         <ModalHost modal={modal} close={closeModal}/>
         <Toast message={notice}/>
+        <UpdateNotice/>
     </AppContext.Provider>;
 }
 

@@ -1,4 +1,4 @@
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {Icon, useApp} from "./ui";
 
 const enabled = import.meta.env.MODE === "pages";
@@ -26,7 +26,6 @@ export function useInstallation() {
         window.addEventListener("beforeinstallprompt", capture);
         window.addEventListener("appinstalled", installedApp);
         displayMode.addEventListener("change", updateDisplayMode);
-        if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
         return () => {
             window.removeEventListener("beforeinstallprompt", capture);
             window.removeEventListener("appinstalled", installedApp);
@@ -48,6 +47,93 @@ export function useInstallation() {
     }
 
     return {visible: enabled && !installed, prompt};
+}
+
+export function UpdateNotice() {
+    const [candidate, setCandidate] = useState(null);
+    const [dismissed, setDismissed] = useState(null);
+    const [state, setState] = useState("");
+    const timeout = useRef();
+    const applying = useRef(false);
+
+    useEffect(() => {
+        if (!enabled || !("serviceWorker" in navigator)) return;
+        const workers = navigator.serviceWorker;
+        const lifecycle = new AbortController();
+        const {signal} = lifecycle;
+        let controller = workers.controller;
+        let registration;
+
+        function check() {
+            if (document.visibilityState === "visible" && navigator.onLine) registration?.update().catch(() => {});
+        }
+
+        function watchInstalling() {
+            const installing = registration.installing;
+            if (!installing || !(registration.active || controller)) return;
+            function installed() {
+                if (installing.state === "installed") setCandidate(installing);
+            }
+            installing.addEventListener("statechange", installed, {signal});
+            installed();
+        }
+
+        workers.addEventListener("controllerchange", () => {
+            const next = workers.controller;
+            if (applying.current && next) {
+                clearTimeout(timeout.current);
+                location.reload();
+            } else if (controller && next) {
+                setCandidate(next);
+            }
+            controller = next;
+        }, {signal});
+        workers.register("/sw.js", {updateViaCache: "none"}).then(value => {
+            if (signal.aborted) return;
+            registration = value;
+            if (registration.waiting && (registration.active || controller)) setCandidate(registration.waiting);
+            registration.addEventListener("updatefound", watchInstalling, {signal});
+            watchInstalling();
+            check();
+        }).catch(() => {});
+        window.addEventListener("online", check, {signal});
+        document.addEventListener("visibilitychange", check, {signal});
+        const interval = setInterval(check, 60000);
+        return () => {
+            lifecycle.abort();
+            clearInterval(interval);
+            clearTimeout(timeout.current);
+        };
+    }, []);
+
+    function update() {
+        if (applying.current || !candidate) return;
+        if (candidate.state === "activated") {
+            location.reload();
+            return;
+        }
+        applying.current = true;
+        setState("working");
+        function retry() {
+            applying.current = false;
+            setState("retry");
+        }
+        try {
+            candidate.postMessage({type: "PAGORA_ACTIVATE_UPDATE"});
+            timeout.current = setTimeout(retry, 8000);
+        } catch {
+            retry();
+        }
+    }
+
+    if (!candidate || candidate === dismissed) return null;
+    return <aside className="update-notice" aria-label="页间更新">
+        <Icon name="refresh" size={21}/>
+        <span role="status">{state === "working" ? "正在更新页间…" : state === "retry" ? "更新暂未完成" : "新版页间已就绪"}</span>
+        <button className="update-later" disabled={state === "working"} onClick={() => setDismissed(candidate)}>稍后</button>
+        <button className="update-now" disabled={state === "working"} onClick={update}>
+            {state === "retry" ? "重试更新" : "立即更新"}</button>
+    </aside>;
 }
 
 function InstallGuide() {

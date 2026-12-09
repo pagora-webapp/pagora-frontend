@@ -4,8 +4,12 @@ const OFFLINE = "/offline.html";
 const ASSETS = ["__PAGORA_ASSETS__"];
 
 self.addEventListener("install", event => {
-    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([SHELL, OFFLINE, ...ASSETS]))
-        .then(() => self.skipWaiting()));
+    const assets = [SHELL, OFFLINE, ...ASSETS].map(path => new Request(path, {cache: "reload"}));
+    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(assets)));
+});
+
+self.addEventListener("message", event => {
+    if (event.data?.type === "PAGORA_ACTIVATE_UPDATE") event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("activate", event => {

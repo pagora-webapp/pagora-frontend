@@ -7,15 +7,20 @@ import {Avatar, BookCover, Icon, Link, message, useApp} from "./ui";
 
 const identifier = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
-function shareURL(key, id) {
+function shareURL(key, id, shareId) {
     const url = new URL("/", location.origin);
     url.searchParams.set(key, id);
+    if (shareId) url.searchParams.set("share", shareId);
     return url.href;
+}
+
+function ShareReader({reader}) {
+    return <div className="share-reader"><Avatar user={reader}/><strong>{reader.name}</strong></div>;
 }
 
 function Quote({reader, book, text}) {
     return <div className="share-quote">
-        <div className="share-reader"><Avatar user={reader}/><strong>{reader.name}</strong></div>
+        <ShareReader reader={reader}/>
         <Icon name="quote" size={29}/>
         <blockquote>{text}</blockquote>
         <p>《{book.title}》 <span>·</span> {book.author}</p>
@@ -58,11 +63,36 @@ function ShareLink({url, title}) {
     </div>;
 }
 
+function useShareLink(endpoint) {
+    const [id, setId] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    async function generate(data) {
+        setBusy(true);
+        setError("");
+        try {
+            const response = await api(endpoint, {method: "POST", data});
+            setId(response.id);
+        } catch (failure) { setError(message(failure)); }
+        finally { setBusy(false); }
+    }
+    return {id, busy, error, generate};
+}
+
 export function ShareBookForm({book}) {
+    const {session} = useApp();
+    const {id, busy, error, generate} = useShareLink(`/api/books/${book.id}/shares/`);
     const publicBook = book.featured || book.visibility === "public";
+    const canCredit = session.user && !session.offline && navigator.onLine;
     return <div className="share-panel">
         <ShareBookSummary book={book}/>
-        {publicBook ? <ShareLink title={`《${book.title}》 · 页间`} url={shareURL("book", book.id)}/> :
+        {publicBook && canCredit && <div className="share-book-reader"><ShareReader reader={session.user}/>
+            <p className="muted share-caption">分享卡片会显示你的昵称和头像。</p></div>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {publicBook ? canCredit && !id ? <div className="dialog-actions share-actions">
+            <button className="button primary" onClick={() => generate()} disabled={busy}>
+                <Icon name="share" size={17}/> {busy ? "正在生成…" : "生成分享链接"}</button>
+        </div> : <ShareLink title={`《${book.title}》 · 页间`} url={shareURL("book", book.id, id)}/> :
             <div className="share-permission"><Icon name="lock" size={17}/><div>
                 <p>这本书为私密。公开后可以分享整本书。</p>
                 {book.owned && <Link href="/shelf/?uploads=1" className="text-link">前往「我的上传」管理可见范围 <Icon name="next" size={15}/></Link>}
@@ -72,37 +102,26 @@ export function ShareBookForm({book}) {
 
 export function ShareExcerptForm({book, chapter, selection}) {
     const {session} = useApp();
-    const [id, setId] = useState(null);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
-    async function generate() {
-        setBusy(true);
-        setError("");
-        try {
-            const response = await api(`/api/books/${book.id}/excerpts/`, {
-                method: "POST", data: {chapter, start: selection.start, end: selection.end},
-            });
-            setId(response.id);
-        } catch (failure) { setError(message(failure)); }
-        finally { setBusy(false); }
-    }
+    const {id, busy, error, generate} = useShareLink(`/api/books/${book.id}/excerpts/`);
     return <div className="share-panel">
         <Quote book={book} reader={session.user} text={selection.quote}/>
         <p className="muted share-caption">持有链接的人可以看到所选文字、你的昵称和头像。</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         {id ? <ShareLink title={`《${book.title}》书摘 · 页间`} url={shareURL("excerpt", id)}/> :
             <div className="dialog-actions share-actions">
-                <button className="button primary" onClick={generate} disabled={busy}>
+                <button className="button primary" onClick={() => generate({chapter, start: selection.start, end: selection.end})} disabled={busy}>
                     <Icon name="share" size={17}/> {busy ? "正在生成…" : "生成书摘链接"}</button>
             </div>}
     </div>;
 }
 
-export function SharedContent({type, id, close}) {
+export function SharedContent({type, id, creditId, close}) {
     const {toast} = useApp();
     const isExcerpt = type === "excerpt";
-    const valid = identifier.test(id);
-    const path = valid ? (isExcerpt ? `/api/excerpts/${id}/` : `/api/books/${id}/`) : null;
+    const valid = identifier.test(id) && (creditId === null || identifier.test(creditId));
+    const bookPath = `/api/books/${id.toLowerCase()}/`;
+    const path = valid ? (isExcerpt ? `/api/excerpts/${id.toLowerCase()}/` :
+        creditId === null ? bookPath : bookPath + `shares/${creditId.toLowerCase()}/`) : null;
     const {data, error} = useResource(path);
     const [busy, setBusy] = useState(false);
     const [revoked, setRevoked] = useState(false);
@@ -112,7 +131,7 @@ export function SharedContent({type, id, close}) {
         try {
             await api(path, {method: "DELETE"});
             setRevoked(true);
-            toast("书摘链接已撤销");
+            toast("分享链接已撤销");
         } catch (failure) { setRevokeError(message(failure)); }
         finally { setBusy(false); }
     }
@@ -123,9 +142,10 @@ export function SharedContent({type, id, close}) {
             error ? <p className="form-error" role="alert">{message(error)}</p> :
             !data ? <p className="muted" role="status">正在打开分享…</p> :
             <div className="share-panel">
+                {!isExcerpt && data.reader && <div className="share-book-reader"><ShareReader reader={data.reader}/></div>}
                 {isExcerpt ? <Quote reader={data.reader} book={book} text={asCornerQuotes(data.quote)}/> : <ShareBookSummary book={book}/>}
                 <div className="dialog-actions share-actions">
-                    {isExcerpt && data.own && <button className="text-link" onClick={revoke} disabled={busy}>撤销链接</button>}
+                    {data.own && <button className="text-link" onClick={revoke} disabled={busy}>撤销链接</button>}
                     {isExcerpt ? data.location &&
                         <Link className="button primary" href={urlFor(data.location.book, data.location.chapter, data.location.start)}>
                             打开原文 <Icon name="arrow" size={17}/></Link> :

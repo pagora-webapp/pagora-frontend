@@ -241,6 +241,17 @@ input[type=range], input[type=checkbox] { accent-color: var(--green); }
 .member-list h3 { font-size: 15px; }
 #toast { max-width: min(90vw, 480px); position: fixed; z-index: 50; inset: auto auto calc(22px + env(safe-area-inset-bottom)) 50%; margin: 0; border: 0; transform: translate(-50%,15px); opacity: 0; background: #244433; color: #fdfaf0; padding: 9px 17px; border-radius: 6px; pointer-events: none; transition: .18s ease-out; }
 #toast.visible { opacity: 1; transform: translate(-50%,0); }
+.update-notice {
+    position: fixed; z-index: 45; inset: calc(14px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) auto auto;
+    display: flex; align-items: center; gap: 9px; max-width: calc(100% - 28px); padding: 7px 9px 7px 13px;
+    background: #244433; color: #fdfaf0; border-radius: 8px; border: 1px solid #658070; box-shadow: 0 5px 20px #14282040;
+    font-weight: 650; font-size: 13px;
+}
+.update-notice button { padding: 6px 9px; min-height: 39px; border-radius: 5px; font-size: 13px; white-space: nowrap; }
+.update-notice .update-later { color: #d4e2d2; }
+.update-notice .update-now { color: #193628; background: #f4edd8; }
+.update-notice .update-now:hover { background: #fff7e6; }
+.update-notice :focus-visible { outline-color: #f4edd8; outline-offset: 2px; }
 
 .book-cover { --cover-width: clamp(84px, 10vw, 136px); width: var(--cover-width); padding: calc(var(--cover-width) * .17) calc(var(--cover-width) * .1) 0; }
 .book-cover.book-cover-image { padding: 0; overflow: hidden; background: var(--surface); }
@@ -430,6 +441,7 @@ input[type=range], input[type=checkbox] { accent-color: var(--green); }
 .share-quote { display: grid; gap: 12px; padding: 19px; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; color: var(--green-hi); }
 .share-reader { display: flex; gap: 9px; align-items: center; color: var(--ink); }
 .share-reader strong { min-width: 0; overflow-wrap: anywhere; }
+.share-book-reader { display: flex; gap: 8px 13px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
 .share-quote > svg { margin-block-start: 4px; }
 .share-quote blockquote { margin: 0; padding: 0; border: 0; font: 650 clamp(19px, 4vw, 24px)/1.55 var(--serif); }
 .share-quote p { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }

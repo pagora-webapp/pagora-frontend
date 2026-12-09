@@ -15,10 +15,20 @@ export function useAppearance() {
     }, []);
     useLayoutEffect(() => {
         document.documentElement.dataset.appearance = dark ? "dark" : "light";
-        document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#151b17" : "#f6f4ec");
     }, [dark]);
     return {color, dark, change(value) {
         setColor(value);
         try { localStorage.setItem("pagora-appearance", value); } catch { /* optional */ }
     }};
+}
+
+export function usePageTheme(dark, readingTheme) {
+    useLayoutEffect(() => {
+        const root = document.documentElement;
+        if (readingTheme) root.dataset.readingTheme = readingTheme;
+        else delete root.dataset.readingTheme;
+        const color = readingTheme ? getComputedStyle(root).getPropertyValue("--reader-surface").trim()
+            : dark ? "#151b17" : "#f6f4ec";
+        document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+    }, [dark, readingTheme]);
 }

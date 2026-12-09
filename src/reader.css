@@ -1,6 +1,11 @@
+:root { --reader-surface: #f9f6eb; }
+:root[data-reading-theme] { background-color: var(--reader-surface); color-scheme: light; }
+:root[data-reading-theme="plain"] { --reader-surface: #fffefa; }
+:root[data-reading-theme="night"] { --reader-surface: #2a3029; color-scheme: dark; }
+:root[data-reading-theme] body { background-color: var(--reader-surface); }
+
 .reader {
     --reader-bg: #f3f1e7;
-    --reader-surface: #f9f6eb;
     --reader-ink: #342f28;
     --reader-line: #e4ddcc;
     --reader-muted: #635f52;
@@ -11,9 +16,9 @@
     background: var(--reader-surface);
     color: var(--reader-ink);
 }
-.reader[data-theme="plain"] { --reader-bg: #f1f2ed; --reader-surface: #fffefa; --reader-line: #e4e8e0; }
+.reader[data-theme="plain"] { --reader-bg: #f1f2ed; --reader-line: #e4e8e0; }
 .reader[data-theme="night"] {
-    --reader-bg: #222823; --reader-surface: #2a3029; --reader-ink: #e6dfcb; --reader-line: #414b3e;
+    --reader-bg: #222823; --reader-ink: #e6dfcb; --reader-line: #414b3e;
     --reader-muted: #b6bdab; --reader-soft: #303e31; --reader-green: #b4d2ac;
     --reader-mark: #b6cda5;
 }
@@ -109,6 +114,7 @@
     padding: 0 0 env(safe-area-inset-bottom);
     border: 0;
     margin: 0;
+    background: var(--reader-surface);
 }
 .reader-page-counter { color: var(--reader-muted); font: 13px/1.4 var(--latin); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: .055em; }
 .reader-page-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -167,7 +173,6 @@
 .reader-paper-options button[data-paper="night"] { background: #2a3029; color: #e6dfcb; }
 
 @media (min-width: 980px) and (hover: hover) and (pointer: fine) {
-    .reader { background: var(--reader-bg); }
     .reading-frame {
         --reader-vertical: 156px;
         width: min(calc(100% - 92px), 1236px);
@@ -190,7 +195,7 @@
     .reader-menu-trigger { bottom: 5px; }
     .reader-turn-previous { left: calc(-1 * clamp(32px, 3.35vw, 43px)); }
     .reader-turn-next { right: calc(-1 * clamp(32px, 3.35vw, 43px)); }
-    .reader-turn { pointer-events: auto; background: var(--reader-bg); }
+    .reader-turn { pointer-events: auto; }
     .reader-turn:is(:hover, :focus-visible) { opacity: 1; }
 }
 

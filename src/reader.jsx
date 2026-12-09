@@ -28,6 +28,16 @@ function preferences() {
     } catch { return {...defaults}; }
 }
 
+export function useReaderPreferences(systemDark) {
+    const [settings, setSettings] = useState(preferences);
+    const theme = settings.theme === "system" ? systemDark ? "night" : "paper" : settings.theme;
+    function update(value) {
+        setSettings(value);
+        try { localStorage.setItem(preferenceKey, JSON.stringify(value)); } catch { /* optional */ }
+    }
+    return {settings, theme, update};
+}
+
 function queryNumber(params, name, fallback) {
     const value = params.get(name);
     return value !== null && /^\d{1,10}$/.test(value) ? Number(value) : fallback;
@@ -99,7 +109,8 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
 }
 
 function ReadingView({path, initialBook, chapters, toc, chapter, params, startOffset, cacheState, retryCache}) {
-    const {session, askLogin, openModal, closeModal, navigate, toast, appearance} = useApp();
+    const {session, askLogin, openModal, closeModal, navigate, toast, readerPreferences} = useApp();
+    const {settings, theme, update: updateSettings} = readerPreferences;
     const [book, setBook] = useState(initialBook);
     const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
     const {rows, marks} = annotations;
@@ -107,7 +118,6 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const spotlight = queryNumber(params, "note", null);
     const [panel, setPanel] = useState(() => spotlight === null ? null : "notes");
     const [passage, setPassage] = useState(null);
-    const [settings, setSettings] = useState(preferences);
     const viewport = useRef(null), columns = useRef(null), content = useRef(null);
     const saved = useRef(initialBook.saved);
 
@@ -260,11 +270,6 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         } catch (error) { toast(message(error)); }
     }
 
-    function updateSettings(value) {
-        setSettings(value);
-        try { localStorage.setItem(preferenceKey, JSON.stringify(value)); } catch { /* optional */ }
-    }
-
     function bookActions() {
         closePanel();
         openModal(book.title, <>
@@ -296,7 +301,6 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         canGoForward: ready && Boolean(next || page + breadth < total),
     };
 
-    const theme = settings.theme === "system" ? appearance.dark ? "night" : "paper" : settings.theme;
     return <div className="reader" id="reader" data-theme={theme}
         style={{"--reading-size": `${settings.size}px`, "--reading-spacing": settings.spacing}}>
         <ReadingSpread book={book} chapter={chapter} toc={toc} sectionContext={sectionContext} leadWithSourceHeading={Boolean(sourceTitle)}
