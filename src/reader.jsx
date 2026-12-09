@@ -1,6 +1,8 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {api, urlFor} from "./api";
 import {NoteCard, NoteEditor, useForm} from "./overlays";
+import {loadChapter} from "./reader-content";
+import {PageText} from "./reader-page-content";
 import {useResource} from "./resource";
 import {locateEntry, ReadingContents} from "./reader-toc";
 import {useReadingPages} from "./reader-pagination";
@@ -46,34 +48,6 @@ function captureSelection(content) {
         top: Math.max(90, rect.top - 12)};
 }
 
-function PageText({text, headings, leadWithSourceHeading, notes, showMarks, focus, contentRef}) {
-    const letters = Array.from(text);
-    const marks = notes.filter(note => (showMarks || note.own) && note.end > note.start);
-    let offset = 0;
-    return <div className="chapter-text" id="chapter-text" ref={contentRef}>{text.split(/(\n\n+)/).map((paragraph, index) => {
-        const start = offset;
-        const end = start + Array.from(paragraph).length;
-        offset = end;
-        if (index % 2) return <span key={index} className="reader-separator">{paragraph}</span>;
-        const active = marks.filter(note => note.start < end && note.end > start);
-        const breaks = [...new Set([start, end, ...active.flatMap(note =>
-            [Math.max(start, note.start), Math.min(end, note.end)])])].sort((a, b) => a - b);
-        const heading = headings.find(item => item.start < end && item.end > start);
-        const firstHeading = leadWithSourceHeading && index === 0;
-        const Tag = heading ? firstHeading ? "h1" : `h${Math.max(2, heading.level)}` : "p";
-        return <Tag key={index} data-level={heading?.level}
-            className={`reader-paragraph${heading ? " reader-source-heading" : ""}`}
-            data-offset={start}>{breaks.slice(1).map((to, step) => {
-            const from = breaks[step];
-            const word = letters.slice(from, to).join("");
-            const hits = active.filter(note => note.start <= from && note.end >= to);
-            if (!hits.length) return word;
-            return <mark key={from} className={hits.some(note => note.own) ? "own-mark" : "shared-mark"}
-                onClick={() => { if (window.getSelection()?.isCollapsed) focus(hits[0].id); }}>{word}</mark>;
-        })}</Tag>;
-    })}</div>;
-}
-
 export function Reader({bookId, params}) {
     const path = `/api/books/${bookId}/`;
     const {data, error} = useResource(path);
@@ -96,10 +70,12 @@ export function Reader({bookId, params}) {
 }
 
 function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset}) {
-    const {data, error} = useResource(path + `chapters/${chapterNo}/`);
-    if (error) return <PageError error={error}/>;
-    if (!data) return <p className="boot">正在读取正文…</p>;
-    return <ReadingView path={path} initialBook={book} chapters={chapters} toc={toc} chapter={data}
+    const chapterPath = path + `chapters/${chapterNo}/`;
+    const {data, error} = useResource(chapterPath);
+    const payload = useResource(chapterPath + "content/", loadChapter);
+    if (error || payload.error) return <PageError error={error || payload.error}/>;
+    if (!data || !payload.data) return <p className="boot">正在读取正文…</p>;
+    return <ReadingView path={path} initialBook={book} chapters={chapters} toc={toc} chapter={{...data, ...payload.data}}
         params={params} startOffset={startOffset}/>;
 }
 
@@ -124,10 +100,14 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const next = chapterIndex < 0 ? chapters.find(row => row.number > chapter.number) : chapters[chapterIndex + 1];
     const explicitOffset = params.has("at");
     const resume = !params.has("c") && initialBook.progress?.chapter === chapter.number;
-    const originOffset = queryNumber(params, "at", params.has("end") ? Math.max(0, Array.from(chapter.text).length - 1) :
+    const textLength = Array.from(chapter.text).length;
+    const chapterEnd = params.has("end") && !explicitOffset;
+    const originOffset = queryNumber(params, "at", chapterEnd ? textLength :
         resume ? initialBook.progress.offset : startOffset);
-    const offset = useRef(originOffset);
-    const {page, total, move} = useReadingPages(viewport, columns, content, offset, settings, rows);
+    const originIllustration = chapterEnd && !textLength && chapter.images.length ? chapter.images.length - 1 :
+        resume ? initialBook.progress.illustration ?? null : null;
+    const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
+    const {page, total, ready, move} = useReadingPages(viewport, columns, content, anchor, settings, rows);
     const keyAtOffset = useCallback(at => locateEntry(toc, chapter.number, at)?.path.join(".") ?? "",
         [toc, chapter.number]);
     const [activeKey, setActiveKey] = useState(() => keyAtOffset(originOffset));
@@ -141,12 +121,12 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const leadWithSourceHeading = Boolean(sourceTitle);
     const sectionContext = parent.title && parent.title !== sourceTitle && parent.title !== chapter.title ? parent.title : "";
 
-    function openPanel(name, desired) {
+    const openPanel = useCallback((name, desired) => {
         setPanels(state => {
             const open = desired ?? !state[name];
             return {...(!matchMedia(desktopQuery).matches && open ? emptyPanels : state), [name]: open};
         });
-    }
+    }, []);
 
     function positionPanel() {
         root.current?.style.setProperty("--panel-top", `${toolbar.current?.getBoundingClientRect().bottom + 6}px`);
@@ -165,16 +145,17 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         if (card) panel.scrollTop += card.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     }, [spotlight, panels.notes, panelMode]);
 
-    const savePosition = useCallback(({at = offset.current, finished} = {}) => {
+    const savePosition = useCallback(({at = anchor.current.offset, illustration = anchor.current.illustration, finished} = {}) => {
         if (!session.user || (!saved.current && finished === undefined)) return Promise.resolve();
         const previousWrite = progressWrites.get(initialBook.id) || Promise.resolve();
-        if (at === lastSent.current && finished === undefined) return previousWrite;
-        lastSent.current = at;
-        const data = {chapter: chapter.number, offset: at};
+        const position = `${at}:${illustration}`;
+        if (position === lastSent.current && finished === undefined) return previousWrite;
+        lastSent.current = position;
+        const data = {chapter: chapter.number, offset: at, illustration};
         if (finished !== undefined) data.finished = finished;
         const write = previousWrite.catch(() => {}).then(() =>
             api(path + "progress/", {method: "POST", data, keepalive: true}).catch(error => {
-                if (lastSent.current === at) lastSent.current = undefined;
+                if (lastSent.current === position) lastSent.current = undefined;
                 throw error;
             }));
         progressWrites.set(initialBook.id, write);
@@ -184,10 +165,11 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     }, [initialBook.id, chapter.number, path, session.user]);
 
     const flip = useCallback(direction => {
-        const at = move(direction);
-        if (at !== null) {
-            offset.current = at;
-            setActiveKey(keyAtOffset(at));
+        if (!ready) return;
+        const position = move(direction);
+        if (position) {
+            anchor.current = position;
+            setActiveKey(keyAtOffset(position.offset));
             if (saved.current) {
                 clearTimeout(progressTimer.current);
                 progressTimer.current = setTimeout(() => savePosition().catch(error => toast(message(error))), 500);
@@ -199,7 +181,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
             const link = urlFor(initialBook.id, destination.number);
             navigate(direction < 0 ? `${link}&end=1` : link);
         }
-    }, [move, keyAtOffset, savePosition, toast, next, previous, initialBook.id, navigate]);
+    }, [ready, move, keyAtOffset, savePosition, toast, next, previous, initialBook.id, navigate]);
 
     function beginSwipe(event) {
         const point = event.touches[0];
@@ -258,10 +240,10 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     useEffect(() => {
         const progress = initialBook.progress;
         if (initialBook.saved && params.has("c") && !explicitOffset &&
-            (progress?.chapter !== chapter.number || progress.offset !== originOffset)) {
-            savePosition({at: originOffset}).catch(error => toast(message(error)));
+            (progress?.chapter !== chapter.number || progress.offset !== originOffset || progress.illustration !== originIllustration)) {
+            savePosition({at: originOffset, illustration: originIllustration}).catch(error => toast(message(error)));
         }
-    }, [initialBook, params, explicitOffset, chapter.number, originOffset, savePosition, toast]);
+    }, [initialBook, params, explicitOffset, chapter.number, originOffset, originIllustration, savePosition, toast]);
 
     async function refreshNotes() {
         const updated = await api(path + `chapters/${chapter.number}/`);
@@ -278,11 +260,11 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         }
     }
 
-    function focusNote(id) {
+    const focusNote = useCallback(id => {
         openPanel("notes", true);
         setPanelMode("chapter");
         setSpotlight(id);
-    }
+    }, [openPanel]);
 
     async function note(fields) {
         await api(path + "notes/", {method: "POST", data: {...fields, chapter: chapter.number}});
@@ -303,7 +285,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
 
     async function bookmark() {
         if (!session.user) return askLogin();
-        const start = offset.current;
+        const start = anchor.current.offset;
         if (rows.some(entry => entry.own && entry.kind === "bookmark" && entry.start === start)) return toast("这个位置已有书签");
         try {
             await note({kind: "bookmark", start, end: start, clientId: crypto.randomUUID()});
@@ -331,7 +313,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         if (!session.user) return askLogin();
         const finished = !book.progress?.finished;
         try {
-            await savePosition({finished, at: finished ? Array.from(chapter.text).length : offset.current});
+            await savePosition({finished, ...(finished && {at: textLength, illustration: null})});
             saved.current = true;
             setBook(previousBook => ({...previousBook, saved: true, progress: {...previousBook.progress, finished}}));
             toast(finished ? "已标记读完" : "已恢复为在读");
@@ -381,27 +363,28 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
                 <div className="toc-heading"><h3>目录</h3><span>{chapters.length} 节</span></div>
                 <ReadingContents bookId={book.id} items={toc} activePath={activePath} visible={panels.toc}/>
             </aside>
-            <article className="reading-paper">
+            <article className="reading-paper" aria-busy={!ready}>
                 <div className="reader-page-viewport" ref={viewport} onTouchStart={beginSwipe}
-                    onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }}>
+                    data-ready={ready} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }}>
+                    {!ready && <p className="reader-page-loading" role="status">正在排版本节…</p>}
                     <div className="reader-page-columns" ref={columns}>
-                        <header className={leadWithSourceHeading ? "chapter-header-compact" : undefined}>
+                        {textLength > 0 && <header className={leadWithSourceHeading ? "chapter-header-compact" : undefined}>
                             {sectionContext && <p className="chapter-context">{sectionContext}</p>}
                             {chapterIndex >= 0 && <p className="chapter-counter">{chapterIndex + 1} <span>/</span> {chapters.length}</p>}
                             {!leadWithSourceHeading && <h1>{chapter.title}</h1>}
-                        </header>
-                        <PageText text={chapter.text} headings={headings} leadWithSourceHeading={leadWithSourceHeading}
-                            notes={rows} contentRef={content} showMarks={settings.showMarks} focus={focusNote}/>
+                        </header>}
+                        <PageText chapter={chapter} leadWithSourceHeading={leadWithSourceHeading} notes={rows}
+                            contentRef={content} showMarks={settings.showMarks} focus={focusNote} path={path} viewport={viewport} ready={ready}/>
                     </div>
                 </div>
                 <nav className="chapter-nav" aria-label="翻页">
-                    <button className="button" onClick={() => flip(-1)} disabled={!previous && page === 0}>
+                    <button className="button" onClick={() => flip(-1)} disabled={!ready || (!previous && page === 0)}>
                         <Icon name="prev" size={17}/> 上一页
                     </button>
-                    <span className="reader-page-counter" aria-live="polite">本节 {page + 1} / {total} 页</span>
+                    <span className="reader-page-counter" aria-live="polite">{ready && `本节 ${page + 1} / ${total} 页`}</span>
                     {next || page < total - 1 ?
-                        <button className="button primary" onClick={() => flip(1)}>下一页 <Icon name="next" size={17}/></button> :
-                        <button className="button primary" onClick={toggleFinished}>{book.progress?.finished ? "已读完" : "标记读完"}</button>}
+                        <button className="button primary" onClick={() => flip(1)} disabled={!ready}>下一页 <Icon name="next" size={17}/></button> :
+                        <button className="button primary" onClick={toggleFinished} disabled={!ready}>{book.progress?.finished ? "已读完" : "标记读完"}</button>}
                 </nav>
             </article>
             <aside className="reader-notes">

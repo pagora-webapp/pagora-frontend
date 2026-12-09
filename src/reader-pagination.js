@@ -31,8 +31,13 @@ function columnAt(viewport, width, runs, offset) {
     return Math.max(0, Math.round(viewport.scrollWidth / width) - 1);
 }
 
+function illustrationColumn(viewport, width, element) {
+    const left = element.getBoundingClientRect().left - viewport.getBoundingClientRect().left + viewport.scrollLeft;
+    return Math.max(0, Math.floor((left + 0.5) / width));
+}
+
 function startOfColumn(viewport, width, content, column) {
-    if (!column) return 0;
+    if (!column) return {offset: 0, illustration: null};
     const {runs, length} = textRuns(content);
     let low = 0, high = Math.max(0, length - 1);
     while (low < high) {
@@ -40,12 +45,17 @@ function startOfColumn(viewport, width, content, column) {
         if (columnAt(viewport, width, runs, middle) < column) low = middle + 1;
         else high = middle;
     }
-    return low;
+    const figure = [...content.querySelectorAll("[data-illustration]")].find(element =>
+        illustrationColumn(viewport, width, element) === column &&
+        (Number(element.dataset.offset) <= low || columnAt(viewport, width, runs, low) < column));
+    return figure ? {offset: Number(figure.dataset.offset), illustration: Number(figure.dataset.illustration)} :
+        {offset: low, illustration: null};
 }
 
-export function useReadingPages(viewportRef, columnsRef, contentRef, offsetRef, {size, spacing, showMarks}, notes) {
-    const [position, setPosition] = useState({page: 0, total: 1});
+export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks}, notes) {
+    const [position, setPosition] = useState({page: 0, total: 1, ready: false});
     const layout = useRef({page: 0, total: 1, width: 0});
+    const fontsReady = useRef(false);
     const measure = useCallback(() => {
         const viewport = viewportRef.current;
         const columns = columnsRef.current;
@@ -55,14 +65,19 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, offsetRef, 
         if (!width) return;
         const total = Math.max(1, Math.round(viewport.scrollWidth / width));
         const {runs} = textRuns(content);
-        const page = Math.min(total - 1, columnAt(viewport, width, runs, offsetRef.current));
+        const figure = anchor.current.illustration === null ? null :
+            content.querySelector(`[data-illustration="${anchor.current.illustration}"]`);
+        const page = anchor.current.end ? total - 1 : Math.min(total - 1, figure ?
+            illustrationColumn(viewport, width, figure) : columnAt(viewport, width, runs, anchor.current.offset));
         layout.current = {page, total, width};
         viewport.scrollTo({left: page * width, behavior: "instant"});
-        setPosition(previous => previous.page === page && previous.total === total ? previous : {page, total});
-    }, [viewportRef, columnsRef, contentRef, offsetRef]);
+        const ready = fontsReady.current;
+        setPosition(previous => previous.page === page && previous.total === total && previous.ready === ready ? previous :
+            {page, total, ready});
+    }, [viewportRef, columnsRef, contentRef, anchor]);
 
     useLayoutEffect(() => {
-        let frame;
+        let frame, active = true;
         const schedule = () => {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(measure);
@@ -70,7 +85,16 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, offsetRef, 
         const observer = new ResizeObserver(schedule);
         observer.observe(viewportRef.current);
         document.fonts?.addEventListener("loadingdone", schedule);
+        const initial = () => {
+            if (active) {
+                fontsReady.current = true;
+                schedule();
+            }
+        };
+        if (document.fonts) document.fonts.ready.then(initial);
+        else initial();
         return () => {
+            active = false;
             observer.disconnect();
             document.fonts?.removeEventListener("loadingdone", schedule);
             cancelAnimationFrame(frame);
@@ -86,7 +110,7 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, offsetRef, 
         const viewport = viewportRef.current;
         const offset = startOfColumn(viewport, width, contentRef.current, destination);
         layout.current = {page: destination, total, width};
-        setPosition({page: destination, total});
+        setPosition({page: destination, total, ready: true});
         const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
         viewport.scrollTo({left: destination * width, behavior: reduceMotion ? "instant" : "smooth"});
         return offset;
