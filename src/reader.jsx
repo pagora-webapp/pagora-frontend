@@ -2,6 +2,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {api, urlFor} from "./api";
 import {NoteCard, NoteEditor, useForm} from "./overlays";
 import {useResource} from "./resource";
+import {locateEntry, ReadingContents} from "./reader-toc";
 import {BookCover, Icon, Link, PageError, message, useApp} from "./ui";
 
 const preferenceKey = "pagora-reader-settings";
@@ -50,6 +51,10 @@ function positionRect(content, offset) {
     while ((node = walker.nextNode())) {
         const letters = Array.from(node.textContent);
         if (remaining < letters.length) {
+            if (node.parentElement?.classList.contains("reader-separator")) {
+                remaining = 0;
+                continue;
+            }
             const range = document.createRange();
             const from = letters.slice(0, remaining).join("").length;
             range.setStart(node, from);
@@ -82,7 +87,7 @@ function visibleOffset(content) {
     return Number((paragraph || paragraphs.at(-1))?.dataset.offset || 0);
 }
 
-function PageText({text, notes, showMarks, focus, contentRef}) {
+function PageText({text, headings, leadWithSourceHeading, notes, showMarks, focus, contentRef}) {
     const letters = Array.from(text);
     const marks = notes.filter(note => (showMarks || note.own) && note.end > note.start);
     let offset = 0;
@@ -94,14 +99,19 @@ function PageText({text, notes, showMarks, focus, contentRef}) {
         const active = marks.filter(note => note.start < end && note.end > start);
         const breaks = [...new Set([start, end, ...active.flatMap(note =>
             [Math.max(start, note.start), Math.min(end, note.end)])])].sort((a, b) => a - b);
-        return <span key={index} className="reader-paragraph" data-offset={start}>{breaks.slice(1).map((to, step) => {
+        const heading = headings.find(item => item.start < end && item.end > start);
+        const firstHeading = leadWithSourceHeading && index === 0;
+        const Tag = heading ? firstHeading ? "h1" : `h${Math.max(2, heading.level)}` : "p";
+        return <Tag key={index} data-level={heading?.level}
+            className={`reader-paragraph${heading ? " reader-source-heading" : ""}`}
+            data-offset={start}>{breaks.slice(1).map((to, step) => {
             const from = breaks[step];
             const word = letters.slice(from, to).join("");
             const hits = active.filter(note => note.start <= from && note.end >= to);
             if (!hits.length) return word;
             return <mark key={from} className={hits.some(note => note.own) ? "own-mark" : "shared-mark"}
                 onClick={() => { if (window.getSelection()?.isCollapsed) focus(hits[0].id); }}>{word}</mark>;
-        })}</span>;
+        })}</Tag>;
     })}</div>;
 }
 
@@ -111,20 +121,30 @@ export function Reader({bookId, params}) {
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在打开电子书…</p>;
     const {book, chapters} = data;
-    const requested = queryNumber(params, "c", book.progress?.chapter ?? 0);
-    const chapterNo = chapters.some(row => row.number === requested) ? requested : chapters[0]?.number;
+    const readable = chapters.filter(row => !row.navigation);
+    const toc = data.toc?.length ? data.toc : readable.map(row => ({
+        title: row.title, chapter: row.number, offset: 0, children: [],
+    }));
+    const requested = queryNumber(params, "c", book.progress?.chapter ?? null);
+    const chapter = chapters.find(row => row.number === requested);
+    const useRequested = chapter && (!chapter.navigation || params.has("at") || params.has("note"));
+    const start = data.readingStart;
+    const chapterNo = useRequested ? chapter.number : start?.chapter ?? readable[0]?.number;
     if (chapterNo === undefined) return <PageError error={new Error("这本书还没有可读的章节。")}/>;
-    return <ReadingChapter path={path} book={book} chapters={chapters} chapterNo={chapterNo} params={params}/>;
+    const startOffset = !useRequested && chapterNo === start?.chapter ? start.offset : 0;
+    return <ReadingChapter path={path} book={book} chapters={readable} toc={toc} chapterNo={chapterNo}
+        params={params} startOffset={startOffset}/>;
 }
 
-function ReadingChapter({path, book, chapters, chapterNo, params}) {
+function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset}) {
     const {data, error} = useResource(path + `chapters/${chapterNo}/`);
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在读取正文…</p>;
-    return <ReadingView path={path} initialBook={book} chapters={chapters} chapter={data} params={params}/>;
+    return <ReadingView path={path} initialBook={book} chapters={chapters} toc={toc} chapter={data}
+        params={params} startOffset={startOffset}/>;
 }
 
-function ReadingView({path, initialBook, chapters, chapter, params}) {
+function ReadingView({path, initialBook, chapters, toc, chapter, params, startOffset}) {
     const {session, askLogin, openModal, closeModal, navigate, toast} = useApp();
     const [book, setBook] = useState(initialBook);
     const [rows, setRows] = useState(chapter.notes);
@@ -140,10 +160,23 @@ function ReadingView({path, initialBook, chapters, chapter, params}) {
     const offset = useRef(0), lastSent = useRef(undefined);
     const scrollY = useRef(0), scrollReady = useRef(false);
     const saved = useRef(initialBook.saved);
-    const previous = chapters.find(row => row.number === chapter.number - 1);
-    const next = chapters.find(row => row.number === chapter.number + 1);
+    const chapterIndex = chapters.findIndex(row => row.number === chapter.number);
+    const previous = chapterIndex < 0 ? chapters.findLast(row => row.number < chapter.number) : chapters[chapterIndex - 1];
+    const next = chapterIndex < 0 ? chapters.find(row => row.number > chapter.number) : chapters[chapterIndex + 1];
     const explicitOffset = params.has("at");
-    const originOffset = queryNumber(params, "at", initialBook.progress?.chapter === chapter.number ? initialBook.progress.offset : 0);
+    const originOffset = queryNumber(params, "at",
+        initialBook.progress?.chapter === chapter.number ? initialBook.progress.offset : startOffset);
+    const keyAtOffset = useCallback(at => locateEntry(toc, chapter.number, at)?.path.join(".") ?? "",
+        [toc, chapter.number]);
+    const [activeKey, setActiveKey] = useState(() => keyAtOffset(originOffset));
+    const activePath = activeKey ? activeKey.split(".").map(Number) : [];
+    const parent = activePath.slice(0, -1).reduce((item, index) =>
+        item.children[index], {children: toc});
+    const headings = chapter.headings ?? [];
+    const leading = headings[0];
+    const sourceTitle = leading?.start === 0 ? Array.from(chapter.text).slice(0, leading.end).join("").trim() : "";
+    const leadWithSourceHeading = Boolean(sourceTitle);
+    const sectionContext = parent.title && parent.title !== sourceTitle && parent.title !== chapter.title ? parent.title : "";
 
     function openPanel(name, desired) {
         setPanels(state => {
@@ -164,11 +197,12 @@ function ReadingView({path, initialBook, chapters, chapter, params}) {
             if (rect) window.scrollTo(0, Math.max(0, rect.top - 185));
         }
         offset.current = originOffset;
+        setActiveKey(keyAtOffset(originOffset));
         scrollY.current = window.scrollY;
         positionPanel();
         const frame = requestAnimationFrame(() => { scrollReady.current = true; });
         return () => cancelAnimationFrame(frame);
-    }, [initialBook.title, originOffset, explicitOffset]);
+    }, [initialBook.title, originOffset, explicitOffset, keyAtOffset]);
 
     useLayoutEffect(() => {
         if (spotlight === null || !panels.notes) return;
@@ -207,6 +241,7 @@ function ReadingView({path, initialBook, chapters, chapter, params}) {
             if (!scrollReady.current || scrollY.current === window.scrollY || !content.current) return;
             scrollY.current = window.scrollY;
             offset.current = visibleOffset(content.current);
+            setActiveKey(keyAtOffset(offset.current));
             if (saved.current) {
                 clearTimeout(progressTimer.current);
                 progressTimer.current = setTimeout(() => savePosition().catch(error => toast(message(error))), 650);
@@ -238,7 +273,7 @@ function ReadingView({path, initialBook, chapters, chapter, params}) {
             window.removeEventListener("pagehide", flush);
             flush();
         };
-    }, [initialBook.id, navigate, next, previous, savePosition, toast]);
+    }, [initialBook.id, navigate, next, previous, savePosition, toast, keyAtOffset]);
 
     useEffect(() => {
         if (initialBook.saved && params.has("c") && !explicitOffset && initialBook.progress?.chapter !== chapter.number) {
@@ -362,13 +397,16 @@ function ReadingView({path, initialBook, chapters, chapter, params}) {
                 <button className="button shelf-toggle" onClick={() => book.saved ? bookActions() : changeShelf()}>
                     <Icon name={book.saved ? "check" : "plus"} size={17}/> {book.saved ? "已在书架" : "加入书架"}</button>
                 <div className="toc-heading"><h3>目录</h3><span>{chapters.length} 节</span></div>
-                <nav aria-label="章节目录">{chapters.map(row =>
-                    <Link key={row.number} href={urlFor(book.id, row.number)}
-                        aria-current={row.number === chapter.number ? "location" : undefined}>{row.title}</Link>)}</nav>
+                <ReadingContents bookId={book.id} items={toc} activePath={activePath} visible={panels.toc}/>
             </aside>
             <article className="reading-paper">
-                <header><p className="chapter-counter">{chapter.number + 1} <span>/</span> {chapters.length}</p><h1>{chapter.title}</h1></header>
-                <PageText text={chapter.text} notes={rows} contentRef={content} showMarks={settings.showMarks} focus={focusNote}/>
+                <header className={leadWithSourceHeading ? "chapter-header-compact" : undefined}>
+                    {sectionContext && <p className="chapter-context">{sectionContext}</p>}
+                    {chapterIndex >= 0 && <p className="chapter-counter">{chapterIndex + 1} <span>/</span> {chapters.length}</p>}
+                    {!leadWithSourceHeading && <h1>{chapter.title}</h1>}
+                </header>
+                <PageText text={chapter.text} headings={headings} leadWithSourceHeading={leadWithSourceHeading}
+                    notes={rows} contentRef={content} showMarks={settings.showMarks} focus={focusNote}/>
                 <nav className="chapter-nav" aria-label="翻页">
                     {previous ? <Link className="button" href={urlFor(book.id, previous.number)}><Icon name="prev" size={17}/> 上一节</Link> : <span/>}
                     {next ? <Link className="button primary" href={urlFor(book.id, next.number)}>下一节 <Icon name="next" size={17}/></Link> :
