@@ -3,6 +3,7 @@ import {api, urlFor} from "./api";
 import {NoteCard, NoteEditor, useForm} from "./overlays";
 import {useResource} from "./resource";
 import {locateEntry, ReadingContents} from "./reader-toc";
+import {useReadingPages} from "./reader-pagination";
 import {BookCover, Icon, Link, PageError, message, useApp} from "./ui";
 
 const preferenceKey = "pagora-reader-settings";
@@ -43,48 +44,6 @@ function captureSelection(content) {
     return {start, end: start + Array.from(quote).length, quote,
         left: Math.max(95, Math.min(window.innerWidth - 95, rect.left + rect.width / 2)),
         top: Math.max(90, rect.top - 12)};
-}
-
-function positionRect(content, offset) {
-    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
-    let remaining = offset, node;
-    while ((node = walker.nextNode())) {
-        const letters = Array.from(node.textContent);
-        if (remaining < letters.length) {
-            if (node.parentElement?.classList.contains("reader-separator")) {
-                remaining = 0;
-                continue;
-            }
-            const range = document.createRange();
-            const from = letters.slice(0, remaining).join("").length;
-            range.setStart(node, from);
-            range.setEnd(node, from + letters[remaining].length);
-            return range.getBoundingClientRect();
-        }
-        remaining -= letters.length;
-    }
-    return content.lastElementChild?.getBoundingClientRect();
-}
-
-function visibleOffset(content) {
-    const baseline = window.innerWidth < 650 ? 160 : 190;
-    const rect = content.getBoundingClientRect();
-    if (rect.top >= baseline) return 0;
-    const y = Math.min(baseline, rect.bottom - 1);
-    const x = rect.left + Math.min(14, rect.width / 4);
-    const caret = document.caretPositionFromPoint?.(x, y);
-    const range = caret ? null : document.caretRangeFromPoint?.(x, y);
-    const node = caret?.offsetNode || range?.startContainer;
-    const offset = caret?.offset ?? range?.startOffset;
-    if (node && content.contains(node)) {
-        const prefix = document.createRange();
-        prefix.selectNodeContents(content);
-        prefix.setEnd(node, offset);
-        return Array.from(prefix.toString()).length;
-    }
-    const paragraphs = [...content.querySelectorAll(".reader-paragraph")];
-    const paragraph = paragraphs.find(item => item.getBoundingClientRect().bottom > baseline);
-    return Number((paragraph || paragraphs.at(-1))?.dataset.offset || 0);
 }
 
 function PageText({text, headings, leadWithSourceHeading, notes, showMarks, focus, contentRef}) {
@@ -157,20 +116,24 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         {toc: true, notes: true} : {...emptyPanels, notes: spotlight !== null});
     const root = useRef(null), toolbar = useRef(null), content = useRef(null), noteList = useRef(null);
     const progressTimer = useRef();
-    const offset = useRef(0), lastSent = useRef(undefined);
-    const scrollY = useRef(0), scrollReady = useRef(false);
+    const viewport = useRef(null), columns = useRef(null), touchStart = useRef(null);
+    const lastSent = useRef(undefined);
     const saved = useRef(initialBook.saved);
     const chapterIndex = chapters.findIndex(row => row.number === chapter.number);
     const previous = chapterIndex < 0 ? chapters.findLast(row => row.number < chapter.number) : chapters[chapterIndex - 1];
     const next = chapterIndex < 0 ? chapters.find(row => row.number > chapter.number) : chapters[chapterIndex + 1];
     const explicitOffset = params.has("at");
-    const originOffset = queryNumber(params, "at",
-        initialBook.progress?.chapter === chapter.number ? initialBook.progress.offset : startOffset);
+    const resume = !params.has("c") && initialBook.progress?.chapter === chapter.number;
+    const originOffset = queryNumber(params, "at", params.has("end") ? Math.max(0, Array.from(chapter.text).length - 1) :
+        resume ? initialBook.progress.offset : startOffset);
+    const offset = useRef(originOffset);
+    const {page, total, move} = useReadingPages(viewport, columns, content, offset, settings, rows);
     const keyAtOffset = useCallback(at => locateEntry(toc, chapter.number, at)?.path.join(".") ?? "",
         [toc, chapter.number]);
     const [activeKey, setActiveKey] = useState(() => keyAtOffset(originOffset));
     const activePath = activeKey ? activeKey.split(".").map(Number) : [];
-    const parent = activePath.slice(0, -1).reduce((item, index) =>
+    const sectionPath = locateEntry(toc, chapter.number, 0)?.path ?? [];
+    const parent = sectionPath.slice(0, -1).reduce((item, index) =>
         item.children[index], {children: toc});
     const headings = chapter.headings ?? [];
     const leading = headings[0];
@@ -192,17 +155,8 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     useLayoutEffect(() => {
         document.title = `${initialBook.title} · 页间`;
         window.scrollTo(0, 0);
-        if (originOffset > 0 || explicitOffset) {
-            const rect = positionRect(content.current, originOffset);
-            if (rect) window.scrollTo(0, Math.max(0, rect.top - 185));
-        }
-        offset.current = originOffset;
-        setActiveKey(keyAtOffset(originOffset));
-        scrollY.current = window.scrollY;
         positionPanel();
-        const frame = requestAnimationFrame(() => { scrollReady.current = true; });
-        return () => cancelAnimationFrame(frame);
-    }, [initialBook.title, originOffset, explicitOffset, keyAtOffset]);
+    }, [initialBook.title]);
 
     useLayoutEffect(() => {
         if (spotlight === null || !panels.notes) return;
@@ -229,6 +183,39 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         return write;
     }, [initialBook.id, chapter.number, path, session.user]);
 
+    const flip = useCallback(direction => {
+        const at = move(direction);
+        if (at !== null) {
+            offset.current = at;
+            setActiveKey(keyAtOffset(at));
+            if (saved.current) {
+                clearTimeout(progressTimer.current);
+                progressTimer.current = setTimeout(() => savePosition().catch(error => toast(message(error))), 500);
+            }
+            return;
+        }
+        const destination = direction > 0 ? next : previous;
+        if (destination) {
+            const link = urlFor(initialBook.id, destination.number);
+            navigate(direction < 0 ? `${link}&end=1` : link);
+        }
+    }, [move, keyAtOffset, savePosition, toast, next, previous, initialBook.id, navigate]);
+
+    function beginSwipe(event) {
+        const point = event.touches[0];
+        touchStart.current = event.touches.length === 1 && window.getSelection()?.isCollapsed ?
+            {x: point.clientX, y: point.clientY} : null;
+    }
+
+    function endSwipe(event) {
+        const start = touchStart.current;
+        touchStart.current = null;
+        const point = event.changedTouches[0];
+        if (!start || !point || !window.getSelection()?.isCollapsed) return;
+        const dx = point.clientX - start.x, dy = point.clientY - start.y;
+        if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5) flip(dx < 0 ? 1 : -1);
+    }
+
     useEffect(() => {
         const media = matchMedia(desktopQuery);
         const resetPanels = () => {
@@ -236,17 +223,6 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
             positionPanel();
         };
         const select = () => { if (content.current) setSelection(captureSelection(content.current)); };
-        const scroll = () => {
-            positionPanel();
-            if (!scrollReady.current || scrollY.current === window.scrollY || !content.current) return;
-            scrollY.current = window.scrollY;
-            offset.current = visibleOffset(content.current);
-            setActiveKey(keyAtOffset(offset.current));
-            if (saved.current) {
-                clearTimeout(progressTimer.current);
-                progressTimer.current = setTimeout(() => savePosition().catch(error => toast(message(error))), 650);
-            }
-        };
         const flush = () => {
             if (progressTimer.current) {
                 clearTimeout(progressTimer.current);
@@ -256,30 +232,36 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         };
         const keyboard = event => {
             if (document.querySelector("dialog[open]") || event.altKey || event.ctrlKey || event.metaKey ||
-                event.target.closest?.("input, textarea, select, button, a") || !window.getSelection()?.isCollapsed) return;
-            const destination = event.key === "ArrowRight" ? next : event.key === "ArrowLeft" ? previous : null;
-            if (destination) { event.preventDefault(); navigate(urlFor(initialBook.id, destination.number)); }
+                event.target.closest?.("input, textarea, select, [contenteditable=true]") || !window.getSelection()?.isCollapsed) return;
+            const direction = ["ArrowRight", "PageDown"].includes(event.key) ? 1 :
+                ["ArrowLeft", "PageUp"].includes(event.key) ? -1 : 0;
+            if (direction) {
+                event.preventDefault();
+                flip(direction);
+            }
         };
         media.addEventListener("change", resetPanels);
         document.addEventListener("selectionchange", select);
         document.addEventListener("keydown", keyboard);
-        window.addEventListener("scroll", scroll, {passive: true});
+        window.addEventListener("scroll", positionPanel, {passive: true});
         window.addEventListener("pagehide", flush);
         return () => {
             media.removeEventListener("change", resetPanels);
             document.removeEventListener("selectionchange", select);
             document.removeEventListener("keydown", keyboard);
-            window.removeEventListener("scroll", scroll);
+            window.removeEventListener("scroll", positionPanel);
             window.removeEventListener("pagehide", flush);
             flush();
         };
-    }, [initialBook.id, navigate, next, previous, savePosition, toast, keyAtOffset]);
+    }, [flip, savePosition]);
 
     useEffect(() => {
-        if (initialBook.saved && params.has("c") && !explicitOffset && initialBook.progress?.chapter !== chapter.number) {
-            savePosition({at: 0}).catch(error => toast(message(error)));
+        const progress = initialBook.progress;
+        if (initialBook.saved && params.has("c") && !explicitOffset &&
+            (progress?.chapter !== chapter.number || progress.offset !== originOffset)) {
+            savePosition({at: originOffset}).catch(error => toast(message(error)));
         }
-    }, [initialBook, params, explicitOffset, chapter.number, savePosition, toast]);
+    }, [initialBook, params, explicitOffset, chapter.number, originOffset, savePosition, toast]);
 
     async function refreshNotes() {
         const updated = await api(path + `chapters/${chapter.number}/`);
@@ -321,7 +303,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
 
     async function bookmark() {
         if (!session.user) return askLogin();
-        const start = visibleOffset(content.current);
+        const start = offset.current;
         if (rows.some(entry => entry.own && entry.kind === "bookmark" && entry.start === start)) return toast("这个位置已有书签");
         try {
             await note({kind: "bookmark", start, end: start, clientId: crypto.randomUUID()});
@@ -340,7 +322,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
             const result = await api(path + "shelf/", {method: remove ? "DELETE" : "POST"});
             setBook(result.book);
             saved.current = result.book.saved;
-            if (!remove) await savePosition({at: visibleOffset(content.current)});
+            if (!remove) await savePosition();
             toast(remove ? "已移出书架" : "已加入书架");
         } catch (error) { toast(message(error)); }
     }
@@ -349,7 +331,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         if (!session.user) return askLogin();
         const finished = !book.progress?.finished;
         try {
-            await savePosition({finished, at: finished ? Array.from(chapter.text).length : visibleOffset(content.current)});
+            await savePosition({finished, at: finished ? Array.from(chapter.text).length : offset.current});
             saved.current = true;
             setBook(previousBook => ({...previousBook, saved: true, progress: {...previousBook.progress, finished}}));
             toast(finished ? "已标记读完" : "已恢复为在读");
@@ -400,16 +382,25 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
                 <ReadingContents bookId={book.id} items={toc} activePath={activePath} visible={panels.toc}/>
             </aside>
             <article className="reading-paper">
-                <header className={leadWithSourceHeading ? "chapter-header-compact" : undefined}>
-                    {sectionContext && <p className="chapter-context">{sectionContext}</p>}
-                    {chapterIndex >= 0 && <p className="chapter-counter">{chapterIndex + 1} <span>/</span> {chapters.length}</p>}
-                    {!leadWithSourceHeading && <h1>{chapter.title}</h1>}
-                </header>
-                <PageText text={chapter.text} headings={headings} leadWithSourceHeading={leadWithSourceHeading}
-                    notes={rows} contentRef={content} showMarks={settings.showMarks} focus={focusNote}/>
+                <div className="reader-page-viewport" ref={viewport} onTouchStart={beginSwipe}
+                    onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }}>
+                    <div className="reader-page-columns" ref={columns}>
+                        <header className={leadWithSourceHeading ? "chapter-header-compact" : undefined}>
+                            {sectionContext && <p className="chapter-context">{sectionContext}</p>}
+                            {chapterIndex >= 0 && <p className="chapter-counter">{chapterIndex + 1} <span>/</span> {chapters.length}</p>}
+                            {!leadWithSourceHeading && <h1>{chapter.title}</h1>}
+                        </header>
+                        <PageText text={chapter.text} headings={headings} leadWithSourceHeading={leadWithSourceHeading}
+                            notes={rows} contentRef={content} showMarks={settings.showMarks} focus={focusNote}/>
+                    </div>
+                </div>
                 <nav className="chapter-nav" aria-label="翻页">
-                    {previous ? <Link className="button" href={urlFor(book.id, previous.number)}><Icon name="prev" size={17}/> 上一节</Link> : <span/>}
-                    {next ? <Link className="button primary" href={urlFor(book.id, next.number)}>下一节 <Icon name="next" size={17}/></Link> :
+                    <button className="button" onClick={() => flip(-1)} disabled={!previous && page === 0}>
+                        <Icon name="prev" size={17}/> 上一页
+                    </button>
+                    <span className="reader-page-counter" aria-live="polite">本节 {page + 1} / {total} 页</span>
+                    {next || page < total - 1 ?
+                        <button className="button primary" onClick={() => flip(1)}>下一页 <Icon name="next" size={17}/></button> :
                         <button className="button primary" onClick={toggleFinished}>{book.progress?.finished ? "已读完" : "标记读完"}</button>}
                 </nav>
             </article>

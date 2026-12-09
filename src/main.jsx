@@ -5,6 +5,7 @@ import {AccountDialog, AuthDialog, ImportForm, ModalHost, NoteCard, SearchDialog
 import {Reader} from "./reader";
 import {useResource} from "./resource";
 import {AppContext, Avatar, BookCover, Empty, Icon, Link, PageError, message, useApp} from "./ui";
+import "@fontsource-variable/noto-serif-sc";
 import "./app.css";
 
 const navigation = [["/", "explore", "发现"], ["/shelf/", "shelf", "书架"], ["/feed/", "feed", "读者笔记"]];
