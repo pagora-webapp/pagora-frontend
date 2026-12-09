@@ -28,4 +28,8 @@ npm run build
 
 Vite 将 SPA 入口和带哈希的静态资源输出到 `dist/`。Django 从该目录返回页面入口并收集静态资源，浏览器经同一域名访问页面和 API。构建产物位于其他路径时，在后端设置 `PAGORA_FRONTEND_DIST`。
 
+## GitHub Pages
+
+执行 `npm ci` 与 `npm run build:pages`，将 `dist-pages/` 内的构建产物发布到 `pagora-webapp/pagora-webapp.github.io` 的 `main` 分支根目录。`.env.pages` 配置腾讯云 API 地址。Pages 构建同时生成自定义域名文件 `CNAME`、直接访问 `/shelf/` 与 `/feed/` 的入口，以及用于 `/read/<书籍 ID>/` 的 `404.html` 路由回退。
+
 [阅读与社交产品设计](docs/product-design.md)

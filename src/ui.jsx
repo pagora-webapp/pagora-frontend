@@ -1,4 +1,5 @@
 import {createContext, useContext, useState} from "react";
+import {apiUrl} from "./api";
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -59,7 +60,7 @@ export function BookCover({book, extra = ""}) {
     const theme = ["ink", "sage", "ochre", "blue", "rose"].includes(book.cover) ? book.cover : "sage";
     if (book.coverUrl && book.coverUrl !== failedUrl) {
         return <span className={`book-cover book-cover-image ${extra}`} aria-hidden="true">
-            <img src={book.coverUrl} alt="" loading="lazy" decoding="async" onError={() => setFailedUrl(book.coverUrl)}/>
+            <img src={apiUrl(book.coverUrl)} alt="" loading="lazy" decoding="async" onError={() => setFailedUrl(book.coverUrl)}/>
         </span>;
     }
     return <span className={`book-cover cover-${theme} ${book.featured && theme === "sage" ? "illustrated-cover" : ""} ${extra}`} aria-hidden="true">

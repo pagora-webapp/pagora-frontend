@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import {api, urlFor} from "./api";
+import {api, apiUrl, urlFor} from "./api";
 import {Modal} from "./surfaces";
 import {Avatar, Icon, Link, message, useApp} from "./ui";
 
@@ -23,7 +23,7 @@ export function AuthDialog({afterLogin}) {
     return <>
         <p className="muted">使用 Frienden 登录后，可以同步书架和笔记。</p>
         <div className="dialog-actions">
-            <a className="button primary" href="/auth/frienden/">
+            <a className="button primary" href={apiUrl("/auth/frienden/")}>
                 使用 Frienden 登录 <Icon name="arrow" size={17}/></a>
             {session.demo && <button className="button" disabled={busy} onClick={demo}>本地体验</button>}
         </div>

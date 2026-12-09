@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build"
+    "build": "vite build",
+    "build:pages": "vite build --mode pages --outDir dist-pages && node scripts/prepare-pages.mjs"
   },
   "dependencies": {
     "@fontsource-variable/noto-serif-sc": "5.3.2",

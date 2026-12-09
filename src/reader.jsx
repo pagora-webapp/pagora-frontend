@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
-import {api, urlFor} from "./api";
+import {api, apiUrl, urlFor} from "./api";
 import {NoteEditor} from "./overlays";
 import {BookSearch} from "./reader-book-actions";
 import {BookVisibilityForm} from "./book-visibility";
@@ -56,7 +56,7 @@ export function Reader({bookId, params}) {
 function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset}) {
     const chapterPath = path + `chapters/${chapterNo}/`;
     const {data, error} = useResource(chapterPath);
-    const contentUrl = data?.content ? new URL(data.content, location.origin + chapterPath).href : null;
+    const contentUrl = data?.content ? new URL(data.content, apiUrl(chapterPath)).href : null;
     const payload = useResource(contentUrl, loadChapter);
     if (error || payload.error) return <PageError error={error || payload.error}/>;
     if (!data || !payload.data) return <p className="boot">正在读取正文…</p>;
@@ -213,7 +213,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
                 {book.owned && !book.featured && <>
                     <button className="button" onClick={() => openModal("书籍可见性", <BookVisibilityForm book={book} update={setBook}/>)}>
                         {book.visibility === "public" ? "公开" : "私密"} · 修改可见性</button>
-                    <a className="button" href={path + "source/"}><Icon name="download" size={17}/> 下载原文件</a>
+                    <a className="button" href={apiUrl(path + "source/")}><Icon name="download" size={17}/> 下载原文件</a>
                 </>}
             </div>
         </>);

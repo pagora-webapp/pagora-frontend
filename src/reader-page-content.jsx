@@ -1,4 +1,5 @@
 import {Fragment, memo, useEffect, useRef, useState} from "react";
+import {apiUrl} from "./api";
 
 function Illustration({image, index, path, viewport, ready}) {
     const figure = useRef(null);
@@ -18,7 +19,7 @@ function Illustration({image, index, path, viewport, ready}) {
     return <span className="reader-illustration" ref={figure} data-illustration={index} data-offset={image.offset}
         style={{"--image-ratio": image.width / image.height, "--image-width": `${image.width}px`,
             backgroundColor: image.representativeColor}}>
-        {visible && <img src={`${path}images/${image.key}/`} alt={image.alt} width={image.width}
+        {visible && <img src={apiUrl(`${path}images/${image.key}/`)} alt={image.alt} width={image.width}
             height={image.height} decoding="async"/>}
     </span>;
 }

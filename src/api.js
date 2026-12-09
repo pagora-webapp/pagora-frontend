@@ -1,5 +1,12 @@
+const apiOrigin = new URL(import.meta.env.VITE_PAGORA_API_ORIGIN || location.origin).origin;
+let sessionCsrf = "";
+
+export function apiUrl(path) {
+    return new URL(path, apiOrigin).href;
+}
+
 function csrf() {
-    return decodeURIComponent(document.cookie.match(/(?:^|; )pagora_csrf=([^;]+)/)?.[1] ?? "");
+    return sessionCsrf || decodeURIComponent(document.cookie.match(/(?:^|; )pagora_csrf=([^;]+)/)?.[1] ?? "");
 }
 
 export async function api(path, {method = "GET", data, keepalive = false, signal} = {}) {
@@ -7,8 +14,10 @@ export async function api(path, {method = "GET", data, keepalive = false, signal
     if (method !== "GET") headers["X-CSRFToken"] = csrf();
     const isJSON = data !== undefined && !(data instanceof FormData);
     if (isJSON) headers["Content-Type"] = "application/json";
-    const response = await fetch(path, {
-        method, headers, body: isJSON ? JSON.stringify(data) : data, keepalive, signal,
+    const url = new URL(apiUrl(path));
+    if (url.origin !== apiOrigin) throw new Error("请求地址不在页间服务范围内。");
+    const response = await fetch(url, {
+        method, headers, body: isJSON ? JSON.stringify(data) : data, credentials: "include", keepalive, signal,
     });
     let result;
     try {
@@ -21,6 +30,7 @@ export async function api(path, {method = "GET", data, keepalive = false, signal
         error.status = response.status;
         throw error;
     }
+    if (typeof result.csrfToken === "string") sessionCsrf = result.csrfToken;
     return result;
 }
 
