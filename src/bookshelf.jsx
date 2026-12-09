@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {urlFor} from "./api";
-import {BookVisibilityForm} from "./book-visibility";
+import {BookEditForm} from "./book-edit";
 import {BookCover, Empty, Icon, Link, useApp} from "./ui";
 
 export function BookTiles({books, manage}) {
@@ -11,14 +11,14 @@ export function BookTiles({books, manage}) {
                 style={book.coverImage ? {"--cover-color": book.coverImage.representativeColor} : undefined}>
                 <BookCover book={book}/>
                 {book.progress?.finished && <span className="read-tag">已读完</span>}</div>
-            <h3>{book.title}</h3><p>{book.author}{book.format !== "sample" ? ` · ${book.format.toUpperCase()}` : ""}</p>
+            <h3>{book.title}</h3><p>{book.author}</p>
         </Link>
         <div className="book-tile-meta">
             {book.progress && !book.progress.finished && <span className="tile-progress">第 {book.progress.chapter + 1} / {book.chapterCount} 节</span>}
             {manage && book.owned && !book.featured && <button type="button" className="book-privacy-trigger"
-                aria-label={`《${book.title}》的可见性（当前${book.visibility === "public" ? "公开" : "私密"}）`}
+                aria-label={`编辑《${book.title}》`}
                 onClick={() => manage(book)}>
-                <Icon name={book.visibility === "public" ? "globe" : "lock"} size={15}/>{book.visibility === "public" ? "公开" : "私密"}
+                <Icon name={book.visibility === "public" ? "globe" : "lock"} size={15}/> 编辑 · {book.visibility === "public" ? "公开" : "私密"}
             </button>}
         </div>
     </article>)}</div>;
@@ -34,7 +34,7 @@ export function Shelf({library, imported}) {
     const visible = choices[filter][1].map(book => updates[book.id] || book);
 
     function manage(book) {
-        openModal("书籍可见性", <BookVisibilityForm book={book}
+        openModal("编辑书籍", <BookEditForm book={book}
             update={changed => setUpdates(current => ({...current, [changed.id]: changed}))}/>);
     }
 

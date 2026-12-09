@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api, urlFor} from "./api";
 import {BookTiles, Shelf} from "./bookshelf";
+import {InstallNotice, useInstallation} from "./install";
 import {installMobileInteractions} from "./mobile-interactions";
 import {AccountDialog, AuthDialog, ImportForm, ModalHost, SearchDialog} from "./overlays";
 import {FriendsPage} from "./friends";
@@ -31,6 +32,7 @@ function App() {
     const [modal, setModal] = useState(null);
     const [notice, showNotice] = useState("");
     const toastTimer = useRef();
+    const installation = useInstallation();
     const closeModal = useCallback(() => setModal(null), []);
     const openModal = useCallback((title, content) => setModal({title, content}), []);
     const toast = useCallback(text => {
@@ -81,7 +83,7 @@ function App() {
             window.scrollTo(0, 0);
         }
     }, [section, route]);
-    return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast, startImport}}>
+    return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast, startImport, installation}}>
         <a className="skip" href="#app">进入主要内容</a>
         {session && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
         <main id="app" tabIndex={-1} aria-busy={!session && !sessionError}>
@@ -135,39 +137,39 @@ function Discover({library}) {
     const inProgress = reading[0];
     const selection = library.featured.filter(book => book.id !== hero?.id);
     const publicBooks = library.catalog.filter(book => book.visibility === "public");
-    const {data, error} = useResource("/api/feed/");
+    const displayBook = inProgress || hero || publicBooks[0];
+    const {data} = useResource("/api/feed/");
     const editorial = data?.notes.filter(item => item.user.name === "页间编辑部") || [];
     const note = editorial.find(item => item.book.id === hero?.id) || editorial[0] || data?.notes[0];
     return <div className="page">
-        <section className="hero-grid" aria-label="发现书籍">
+        <section className={`hero-grid${note ? "" : " hero-grid-single"}`} aria-label="发现书籍">
             <div className="hero">
                 <div className="hero-copy">
                     <p className="hero-kicker"><span/>共读图书馆</p>
                     <h1>在字里行间，<br/>与思想相遇。</h1>
                     <p className="hero-en" lang="en">Meet between the lines.</p>
-                    {inProgress || hero ? <Link className="button primary" href={urlFor((inProgress || hero).id)}>
+                    {displayBook ? <Link className="button primary" href={urlFor(displayBook.id)}>
                         {inProgress ? "继续阅读" : "翻开第一本书"} <Icon name="arrow" size={18}/></Link> :
                         <button className="button primary" onClick={startImport}>导入一本书</button>}
                 </div>
-                {hero && <Link href={urlFor(hero.id)} className="hero-art" aria-label={`阅读${hero.title}`}>
+                {displayBook && <Link href={urlFor(displayBook.id)} className="hero-art" aria-label={`阅读${displayBook.title}`}>
                     <span className="hero-halo"/><span className="hero-fold"/><span className="hero-rings"/>
-                    <BookCover book={hero} extra="hero-cover"/></Link>}
+                    <BookCover book={displayBook} extra="hero-cover"/></Link>}
             </div>
-            <aside className="editor-note" aria-label="页间笔记">
+            {note && <aside className="editor-note" aria-label="页间笔记">
                 <div className="editor-label"><Icon name="quote" size={25}/><span>页间摘记</span></div>
-                {note ? <>
-                    <blockquote>“{note.quote || note.body}”</blockquote>
-                    <p>《{note.book.title}》 <span>·</span> {note.user.name}</p>
-                    <Link href={urlFor(note.book.id, note.chapter, note.start, note.id)} className="text-link">
-                        读这一段 <Icon name="arrow" size={17}/></Link>
-                </> : <p>{error ? "暂时无法加载摘记。" : data ? "翻开一本书，选中一段文字，记下你的想法。" : ""}</p>}
-            </aside>
+                <blockquote>“{note.quote || note.body}”</blockquote>
+                <p>《{note.book.title}》 <span>·</span> {note.user.name}</p>
+                <Link href={urlFor(note.book.id, note.chapter, note.start, note.id)} className="text-link">
+                    读这一段 <Icon name="arrow" size={17}/></Link>
+            </aside>}
         </section>
-        <section className="book-section"><div className="section-head"><div><h2>页间选读</h2>
+        <InstallNotice/>
+        {!!library.featured.length && <section className="book-section"><div className="section-head"><div><h2>页间选读</h2>
             <p>从一篇短读开始，看看这一页留下了什么。</p></div>
             <Link className="text-link" href="/shelf/">我的书架 <Icon name="arrow" size={17}/></Link></div>
             <BookTiles books={selection.length ? selection : library.featured}/>
-        </section>
+        </section>}
         {!!publicBooks.length && <section className="book-section">
             <div className="section-head"><h2>读者公开书籍</h2></div><BookTiles books={publicBooks}/>
         </section>}

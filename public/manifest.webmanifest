@@ -1,0 +1,16 @@
+{
+    "id": "/",
+    "name": "Pagora · 页间",
+    "short_name": "页间",
+    "description": "导入电子书、保存阅读进度，与好友共读。",
+    "lang": "zh-CN",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#f8f5ec",
+    "theme_color": "#f6f4ec",
+    "icons": [
+        {"src": "/pagora-icon.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "/pwa-icon-512.png", "sizes": "512x512", "type": "image/png"}
+    ]
+}

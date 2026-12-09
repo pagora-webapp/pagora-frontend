@@ -2,7 +2,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {api, apiUrl, urlFor} from "./api";
 import {NoteEditor} from "./overlays";
 import {BookSearch} from "./reader-book-actions";
-import {BookVisibilityForm} from "./book-visibility";
+import {BookEditForm} from "./book-edit";
 import {loadChapter} from "./reader-content";
 import {useReadingPages} from "./reader-pagination";
 import {ReaderPanels} from "./reader-panels";
@@ -102,9 +102,12 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const sectionContext = parent.title && parent.title !== sourceTitle && parent.title !== chapter.title ? parent.title : "";
 
     useLayoutEffect(() => {
-        document.title = `${initialBook.title} · 页间`;
         window.scrollTo(0, 0);
-    }, [initialBook.title]);
+    }, []);
+
+    useEffect(() => {
+        document.title = `${book.title} · 页间`;
+    }, [book.title]);
 
     useEffect(() => {
         if (!ready || initialPositionSaved.current) return;
@@ -215,8 +218,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
                 <button className="button" onClick={changeShelf}>{book.saved ? "移出书架" : "加入书架"}</button>
                 <button className="button" onClick={toggleFinished}>{book.progress?.finished ? "恢复为在读" : "标记读完"}</button>
                 {book.owned && !book.featured && <>
-                    <button className="button" onClick={() => openModal("书籍可见性", <BookVisibilityForm book={book} update={setBook}/>)}>
-                        {book.visibility === "public" ? "公开" : "私密"} · 修改可见性</button>
+                    <button className="button" onClick={() => openModal("编辑书籍", <BookEditForm book={book} update={setBook}/>)}>编辑书籍</button>
                     <a className="button" href={apiUrl(path + "source/")}><Icon name="download" size={17}/> 下载原文件</a>
                 </>}
             </div>
