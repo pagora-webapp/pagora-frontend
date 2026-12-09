@@ -30,6 +30,6 @@ Vite 将 SPA 入口和带哈希的静态资源输出到 `dist/`。Django 从该�
 
 ## GitHub Pages
 
-在 `pagora-webapp/pagora-frontend` 的 Settings → Pages 中选择 GitHub Actions，设置自定义域名 `pagora.jyonn.space`。推送 `main` 后，工作流执行 `npm ci` 和 `npm run build:pages`，并发布 `dist-pages/`。`.env.pages` 指向腾讯云 API `https://api.pagora.jyonn.space`。构建产物包含 `/shelf/` 与 `/feed/` 的入口，以及用于 `/read/<书籍 ID>/` 的 `404.html` 路由回退。
+在 `pagora-webapp/pagora-frontend` 的 Settings → Pages 中选择 GitHub Actions，设置自定义域名 `pagora.jyonn.space`。推送 `main` 后，工作流执行 `npm ci` 和 `npm run build:pages`，并发布 `dist-pages/`。`.env.pages` 指向腾讯云 API `https://api.pagora.jyonn.space`。构建产物包含 `/shelf/` 与 `/friends/` 的入口，旧 `/feed/` 仍能进入好友圈。阅读链接使用 `404.html` 路由回退。
 
 [阅读与社交产品设计](docs/product-design.md)

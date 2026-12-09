@@ -121,7 +121,7 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         setPosition({page: destination, total, breadth, ready: true});
         const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
         viewport.scrollTo({left: destination * step, behavior: reduceMotion ? "instant" : "smooth"});
-        return offset;
+        return {...offset, page: destination + 1};
     }, [viewportRef, contentRef]);
 
     return {...position, move};

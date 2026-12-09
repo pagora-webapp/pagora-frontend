@@ -3,7 +3,8 @@ import {createRoot} from "react-dom/client";
 import {api, urlFor} from "./api";
 import {BookTiles, Shelf} from "./bookshelf";
 import {installMobileInteractions} from "./mobile-interactions";
-import {AccountDialog, AuthDialog, ImportForm, ModalHost, NoteCard, SearchDialog} from "./overlays";
+import {AccountDialog, AuthDialog, ImportForm, ModalHost, SearchDialog} from "./overlays";
+import {FriendsPage} from "./friends";
 import {Reader} from "./reader";
 import {useResource} from "./resource";
 import {Toast} from "./surfaces";
@@ -13,11 +14,14 @@ import "@fontsource-variable/noto-serif-sc";
 import "./app.css";
 import "./reader.css";
 
-const navigation = [["/", "explore", "发现"], ["/shelf/", "shelf", "书架"], ["/feed/", "feed", "读者笔记"]];
+const navigation = [["/", "explore", "发现"], ["/shelf/", "shelf", "书架"], ["/friends/", "users", "好友圈"]];
 const authMessages = {
     unconfigured: "Frienden 登录尚未配置。",
     failed: "授权未完成，请重新登录。",
     provider: "暂时无法连接 Frienden，请稍后再试。",
+    phone: "请先在 Frienden 验证手机号，再重新授权。",
+    conflict: "空间未绑定。请选择使用同一已验证手机号的 Frienden 账号。",
+    linked: "已连接 Frienden 空间。",
 };
 
 function App() {
@@ -79,12 +83,12 @@ function App() {
     }, [section, route]);
     return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast, startImport}}>
         <a className="skip" href="#app">进入主要内容</a>
-        {session && section !== "read" && <Header path={url.pathname}/>}
+        {session && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
         <main id="app" tabIndex={-1} aria-busy={!session && !sessionError}>
             {sessionError ? <PageError error={sessionError}/> :
                 !session ? <p className="boot">正在打开页间…</p> :
                 section === "read" ? <Reader key={`${route}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
-                section === "feed" ? <FeedPage key={session.user?.id || "guest"}/> :
+                (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"}/> :
                 <LibraryPage key={`${route}:${session.user?.id || ""}`} page={section} imported={url.searchParams.has("imported")}/>}
         </main>
         <ModalHost modal={modal} close={closeModal}/>
@@ -172,45 +176,6 @@ function Discover({library}) {
                 全部书籍 <Icon name="arrow" size={17}/></Link></div><BookTiles books={library.shelf.slice(0, 4)}/>
         </section>}
         <footer>Pagora · 页间</footer>
-    </div>;
-}
-
-function FeedPage() {
-    const {session, askLogin, toast} = useApp();
-    const [scope, setScope] = useState("all");
-    const [result, setResult] = useState({});
-    const [busy, setBusy] = useState(false);
-    const latest = useRef(0);
-    const load = useCallback(async before => {
-        const count = ++latest.current;
-        setBusy(true);
-        try {
-            const fetched = await api(`/api/feed/?scope=${scope}${before ? `&before=${before}` : ""}`);
-            if (latest.current === count) setResult(previous => ({scope, ...fetched,
-                notes: before ? [...previous.notes, ...fetched.notes] : fetched.notes}));
-        } catch (error) {
-            if (latest.current === count) setResult({scope, error});
-        } finally {
-            if (latest.current === count) setBusy(false);
-        }
-    }, [scope]);
-    useEffect(() => { load(); return () => { latest.current++; }; }, [load]);
-    return <div className="page narrow-top">
-        <div className="section-head page-heading"><div><h1>读者笔记</h1><p>从书里的同一句话，读到不同的想法。</p></div></div>
-        <div className="filters" aria-label="读者笔记筛选">{[["all", "全部笔记"], ["following", "关注的人"]].map(([id, label]) =>
-            <button key={id} className={`filter ${id === scope ? "selected" : ""}`} aria-pressed={id === scope}
-                onClick={() => id === "following" && !session.user ? askLogin() : setScope(id)}>{label}</button>)}</div>
-        <div className="feed-layout">
-            <div>{result.scope !== scope ? <p className="muted">正在打开读者笔记…</p> : result.error ?
-                <Empty title="无法读取笔记"><p>{message(result.error)}</p></Empty> :
-                result.notes.length ? result.notes.map(note => <NoteCard note={note} refresh={() => load()} feed key={note.id}/>) :
-                <Empty title="暂时没有笔记"><p>遇到喜欢的想法时，可以关注它的作者。</p></Empty>}
-                {result.more && result.scope === scope && <button className="button" disabled={busy}
-                    onClick={() => load(result.more).catch(error => toast(message(error)))}>加载更多</button>}</div>
-            <aside className="feed-aside"><Icon name="quote" size={27}/><h2>共读从一句话开始</h2>
-                <p>在书里选中一段文字。将想法设为共读可见，能读这本书的人就能看到。</p>
-                <Link href="/" className="text-link">去翻一本书 <Icon name="arrow" size={17}/></Link></aside>
-        </div>
     </div>;
 }
 

@@ -9,13 +9,14 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
     const timer = useRef();
     const lastSent = useRef();
 
-    const save = useCallback(({at = anchor.current.offset, illustration = anchor.current.illustration, finished} = {}) => {
+    const save = useCallback(({at = anchor.current.offset, illustration = anchor.current.illustration,
+        page = anchor.current.page, finished} = {}) => {
         if (!session.user || (!saved.current && finished === undefined)) return Promise.resolve();
         const previous = writes.get(bookId) || Promise.resolve();
-        const position = `${at}:${illustration}`;
+        const position = `${at}:${illustration}:${page}`;
         if (position === lastSent.current && finished === undefined) return previous;
         lastSent.current = position;
-        const data = {chapter, offset: at, illustration};
+        const data = {chapter, offset: at, illustration, page};
         if (finished !== undefined) data.finished = finished;
         const write = previous.catch(() => {}).then(() =>
             api(path + "progress/", {method: "POST", data, keepalive: true}).catch(error => {

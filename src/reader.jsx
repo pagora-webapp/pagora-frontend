@@ -88,6 +88,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const originIllustration = chapterEnd && !textLength && chapter.images.length ? chapter.images.length - 1 :
         resume ? initialBook.progress.illustration ?? null : null;
     const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
+    const initialPositionSaved = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
     const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, rows);
     const {page, total, breadth, ready} = status;
@@ -106,12 +107,15 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     }, [initialBook.title]);
 
     useEffect(() => {
+        if (!ready || initialPositionSaved.current) return;
+        initialPositionSaved.current = true;
+        anchor.current.page = page + 1;
         const progress = initialBook.progress;
-        if (initialBook.saved && params.has("c") && !explicitOffset &&
-            (progress?.chapter !== chapter.number || progress.offset !== originOffset || progress.illustration !== originIllustration)) {
-            save({at: originOffset, illustration: originIllustration}).catch(error => toast(message(error)));
+        if (initialBook.saved && !explicitOffset && (!progress?.readingAt || (params.has("c") &&
+            (progress.chapter !== chapter.number || progress.offset !== originOffset || progress.illustration !== originIllustration)))) {
+            save().catch(error => toast(message(error)));
         }
-    }, [initialBook, params, explicitOffset, chapter.number, originOffset, originIllustration, save, toast]);
+    }, [ready, page, initialBook, params, explicitOffset, chapter.number, originOffset, originIllustration, save, toast]);
 
     const flip = useCallback(direction => {
         if (!ready) return;
@@ -190,7 +194,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         const finished = !book.progress?.finished;
         try {
             await pause();
-            await save({finished, ...(finished && {at: textLength, illustration: null})});
+            await save({finished, ...(finished && {at: textLength, illustration: null, page: null})});
             saved.current = true;
             setBook(current => ({...current, saved: true, progress: {...current.progress, finished}}));
             closeModal();

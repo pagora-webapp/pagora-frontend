@@ -96,7 +96,10 @@ export function AccountDialog() {
     return <>
         <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user?.name}</strong>
             <p className="muted">{session.user?.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>
-        <div className="dialog-actions"><button className="button" onClick={signOut} disabled={busy}>退出登录</button></div>
+        <div className="dialog-actions">
+            {session.frienden && !session.user?.demo && <Link className="button" href="/friends/">管理 Frienden 空间</Link>}
+            <button className="button" onClick={signOut} disabled={busy}>退出登录</button>
+        </div>
     </>;
 }
 
