@@ -1,0 +1,8 @@
+{
+  "name": "pagora-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check static/reading/app.js && node --check static/reading/ui.js && node --check static/reading/reader.js"
+  }
+}
