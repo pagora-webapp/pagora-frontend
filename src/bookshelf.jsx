@@ -1,0 +1,50 @@
+import {useState} from "react";
+import {urlFor} from "./api";
+import {BookVisibilityForm} from "./book-visibility";
+import {BookCover, Empty, Icon, Link, useApp} from "./ui";
+
+export function BookTiles({books, manage}) {
+    if (!books.length) return null;
+    return <div className="books-grid">{books.map(book => <article className="book-tile" key={book.id}>
+        <Link href={urlFor(book.id)}>
+            <div className={`cover-stage cover-stage-${book.cover}`}><BookCover book={book}/>
+                {book.progress?.finished && <span className="read-tag">已读完</span>}</div>
+            <h3>{book.title}</h3><p>{book.author}{book.format !== "sample" ? ` · ${book.format.toUpperCase()}` : ""}</p>
+        </Link>
+        <div className="book-tile-meta">
+            {book.progress && !book.progress.finished && <span className="tile-progress">第 {book.progress.chapter + 1} / {book.chapterCount} 节</span>}
+            {manage && book.owned && !book.featured && <button type="button" className="book-privacy-trigger"
+                aria-label={`《${book.title}》的可见性（当前${book.visibility === "public" ? "公开" : "私密"}）`}
+                onClick={() => manage(book)}>
+                <Icon name={book.visibility === "public" ? "globe" : "lock"} size={15}/>{book.visibility === "public" ? "公开" : "私密"}
+            </button>}
+        </div>
+    </article>)}</div>;
+}
+
+export function Shelf({library, imported}) {
+    const {session, startImport, askLogin, openModal} = useApp();
+    const [filter, setFilter] = useState(imported ? 3 : 0);
+    const [updates, setUpdates] = useState({});
+    const {shelf, catalog} = library;
+    const choices = [["全部", shelf], ["在读", shelf.filter(book => !book.progress?.finished)],
+        ["已读完", shelf.filter(book => book.progress?.finished)], ["我的上传", catalog.filter(book => book.owned)]];
+    const visible = choices[filter][1].map(book => updates[book.id] || book);
+
+    function manage(book) {
+        openModal("书籍可见性", <BookVisibilityForm book={book}
+            update={changed => setUpdates(current => ({...current, [changed.id]: changed}))}/>);
+    }
+
+    return <div className="page narrow-top">
+        <div className="section-head page-heading"><div><h1>我的书架</h1><p>在读、读完，以及想留到下次的书。</p></div>
+            <button className="button primary" onClick={startImport}><Icon name="upload" size={18}/> 导入书籍</button></div>
+        <div className="filters" aria-label="书架筛选">{choices.map(([label], index) =>
+            <button className={`filter ${index === filter ? "selected" : ""}`} key={label}
+                aria-pressed={index === filter} onClick={() => setFilter(index)}>{label}</button>)}</div>
+        {visible.length ? <BookTiles books={visible} manage={manage}/> : <Empty icon="shelf" title={session.user ? "这里还没有书" : "登录即可使用你的书架"}>
+            <p>{session.user ? "把喜欢的书加入书架，或导入你已有的电子书。" : "在线保存阅读进度、划线和想法。"}</p>
+            {session.user ? <Link href="/" className="button">去发现书籍</Link> : <button className="button" onClick={() => askLogin()}>登录页间</button>}
+        </Empty>}
+    </div>;
+}

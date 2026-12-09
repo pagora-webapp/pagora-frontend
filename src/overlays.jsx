@@ -7,7 +7,7 @@ export function ModalHost({modal, close}) {
     return <Modal title={modal?.title} open={Boolean(modal)} close={close}>{modal?.content}</Modal>;
 }
 
-export function AuthDialog({afterLogin, invite}) {
+export function AuthDialog({afterLogin}) {
     const {session, setSession, closeModal, toast} = useApp();
     const [busy, setBusy] = useState(false);
     async function demo() {
@@ -21,9 +21,9 @@ export function AuthDialog({afterLogin, invite}) {
         finally { setBusy(false); }
     }
     return <>
-        <p className="muted">使用 Frienden 登录后，可以同步书架和笔记，也可以加入共读。</p>
+        <p className="muted">使用 Frienden 登录后，可以同步书架和笔记。</p>
         <div className="dialog-actions">
-            <a className="button primary" href={invite ? `/auth/frienden/join/${invite}/` : "/auth/frienden/"}>
+            <a className="button primary" href="/auth/frienden/">
                 使用 Frienden 登录 <Icon name="arrow" size={17}/></a>
             {session.demo && <button className="button" disabled={busy} onClick={demo}>本地体验</button>}
         </div>
@@ -51,7 +51,7 @@ export function ImportForm() {
     const {busy, error, submit} = useForm(async data => {
         const {book, duplicate} = await api("/api/books/upload/", {method: "POST", data});
         closeModal();
-        navigate(urlFor(book.id));
+        navigate(`/shelf/?imported=${book.id}`);
         toast(duplicate ? "这本书已在书架中" : "已加入书架");
     });
     return <form className="dialog-form" encType="multipart/form-data" onSubmit={submit}>
@@ -61,9 +61,9 @@ export function ImportForm() {
         </label>
         <div className="form-row"><label>书名<input name="title" maxLength={160} placeholder="自动识别或使用文件名"/></label>
             <label>作者<input name="author" maxLength={120} placeholder="选填"/></label></div>
-        <p className="muted">导入后仅你可读。你可以从阅读器邀请书友。PDF 将提取可选文字。</p>
+        <p className="muted">新导入的书默认私密。你可以在书架设置可见性。</p>
         <p className="form-error" role="alert">{error}</p>
-        <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy}>导入并阅读</button></div>
+        <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "正在导入…" : "导入到书架"}</button></div>
     </form>;
 }
 
@@ -112,7 +112,7 @@ export function NoteEditor({note, save}) {
         {note.kind === "note" && <label>我的想法<textarea name="body" maxLength={3000} rows={5}
             placeholder="读到这里，你想到了什么？" defaultValue={note.body} required/></label>}
         <label>可见范围<select name="visibility" defaultValue={note.visibility || "private"}>
-            <option value="private">仅自己</option><option value="shared">共读可见</option></select></label>
+            <option value="private">仅自己</option><option value="shared">读者可见</option></select></label>
         <p className="form-error" role="alert">{error}</p>
         <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy}>保存</button></div>
     </form>;
@@ -201,7 +201,7 @@ export function NoteCard({note, refresh, feed = false, spotlight = false}) {
             {!note.own && feed && <button className="link-button note-follow" disabled={busy}
                 onClick={() => interact("follow")}>{note.followed ? "已关注" : "关注"}</button>}
             {note.own && <span className="note-scope">{note.visibility === "private" ?
-                <><Icon name="lock" size={14}/> 私密</> : "共读"}</span>}
+                <><Icon name="lock" size={14}/> 私密</> : "读者可见"}</span>}
         </div>
         {note.quote ? <blockquote><Link href={jump}>{note.quote}</Link></blockquote> :
             <Link href={jump} className="link-button">定位书签 <Icon name="arrow" size={14}/></Link>}

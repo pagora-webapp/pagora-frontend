@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api, urlFor} from "./api";
+import {BookTiles, Shelf} from "./bookshelf";
 import {AccountDialog, AuthDialog, ImportForm, ModalHost, NoteCard, SearchDialog} from "./overlays";
 import {Reader} from "./reader";
 import {useResource} from "./resource";
@@ -39,8 +40,7 @@ function App() {
         closeModal();
         setRoute(path);
     }, [closeModal]);
-    const askLogin = useCallback((afterLogin, invite) =>
-        openModal("登录页间", <AuthDialog afterLogin={afterLogin} invite={invite}/>), [openModal]);
+    const askLogin = useCallback(afterLogin => openModal("登录页间", <AuthDialog afterLogin={afterLogin}/>), [openModal]);
     const startImport = () => {
         const show = () => openModal("导入电子书", <ImportForm/>);
         session.user ? show() : askLogin(show);
@@ -81,9 +81,8 @@ function App() {
             {sessionError ? <PageError error={sessionError}/> :
                 !session ? <p className="boot">正在打开页间…</p> :
                 section === "read" ? <Reader key={`${route}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
-                section === "join" ? <JoinPage key={key} code={key}/> :
                 section === "feed" ? <FeedPage key={session.user?.id || "guest"}/> :
-                <LibraryPage key={`${section || "home"}:${session.user?.id || ""}`} page={section}/>}
+                <LibraryPage key={`${route}:${session.user?.id || ""}`} page={section} imported={url.searchParams.has("imported")}/>}
         </main>
         <ModalHost modal={modal} close={closeModal}/>
         <Toast message={notice}/>
@@ -115,11 +114,11 @@ function Header({path}) {
     </div></header>;
 }
 
-function LibraryPage({page}) {
+function LibraryPage({page, imported}) {
     const {data, error} = useResource("/api/library/");
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在读取书架…</p>;
-    return page === "shelf" ? <Shelf books={data.shelf}/> : <Discover library={data}/>;
+    return page === "shelf" ? <Shelf library={data} imported={imported}/> : <Discover library={data}/>;
 }
 
 function Discover({library}) {
@@ -128,6 +127,7 @@ function Discover({library}) {
     const inProgress = library.shelf.find(book => book.progress && !book.progress.finished &&
         (book.progress.chapter > 0 || book.progress.offset > 0));
     const selection = library.featured.filter(book => book.id !== hero?.id);
+    const publicBooks = library.catalog.filter(book => book.visibility === "public");
     const {data, error} = useResource("/api/feed/");
     const editorial = data?.notes.filter(item => item.user.name === "页间编辑部") || [];
     const note = editorial.find(item => item.book.id === hero?.id) || editorial[0] || data?.notes[0];
@@ -159,45 +159,16 @@ function Discover({library}) {
         <section className="book-section"><div className="section-head"><div><h2>页间选读</h2>
             <p>从一篇短读开始，看看这一页留下了什么。</p></div>
             <Link className="text-link" href="/shelf/">我的书架 <Icon name="arrow" size={17}/></Link></div>
-            <Tiles books={selection.length ? selection : library.featured}/>
+            <BookTiles books={selection.length ? selection : library.featured}/>
         </section>
+        {!!publicBooks.length && <section className="book-section">
+            <div className="section-head"><h2>读者公开书籍</h2></div><BookTiles books={publicBooks}/>
+        </section>}
         {!!library.shelf.length && <section className="book-section shelf-preview">
             <div className="section-head"><h2>接着读</h2><Link className="text-link" href="/shelf/">
-                全部书籍 <Icon name="arrow" size={17}/></Link></div><Tiles books={library.shelf.slice(0, 4)}/>
+                全部书籍 <Icon name="arrow" size={17}/></Link></div><BookTiles books={library.shelf.slice(0, 4)}/>
         </section>}
         <footer>Pagora · 页间</footer>
-    </div>;
-}
-
-function Tiles({books}) {
-    if (!books.length) return null;
-    return <div className="books-grid">{books.map(book => <Link className="book-tile" href={urlFor(book.id)} key={book.id}>
-        <div className={`cover-stage cover-stage-${book.cover}`}><BookCover book={book}/>
-            {book.progress?.finished && <span className="read-tag">已读完</span>}</div>
-        <h3>{book.title}</h3><p>{book.author}{book.format !== "sample" ? ` · ${book.format.toUpperCase()}` : ""}</p>
-        {book.progress && !book.progress.finished && <span className="tile-progress">第 {book.progress.chapter + 1} / {book.chapterCount} 节</span>}
-    </Link>)}</div>;
-}
-
-const shelfFilters = [
-    ["全部", () => true], ["在读", book => !book.progress?.finished],
-    ["已读完", book => book.progress?.finished], ["本地导入", book => book.owned],
-];
-
-function Shelf({books}) {
-    const {session, startImport, askLogin} = useApp();
-    const [filter, setFilter] = useState(0);
-    const visible = books.filter(shelfFilters[filter][1]);
-    return <div className="page narrow-top">
-        <div className="section-head page-heading"><div><h1>我的书架</h1><p>在读、读完，以及想留到下次的书。</p></div>
-            <button className="button primary" onClick={startImport}><Icon name="upload" size={18}/> 导入书籍</button></div>
-        <div className="filters" aria-label="书架筛选">{shelfFilters.map(([label], index) =>
-            <button className={`filter ${index === filter ? "selected" : ""}`} key={label}
-                aria-pressed={index === filter} onClick={() => setFilter(index)}>{label}</button>)}</div>
-        {visible.length ? <Tiles books={visible}/> : <Empty icon="shelf" title={session.user ? "这里还没有书" : "登录即可使用你的书架"}>
-            <p>{session.user ? "把喜欢的书加入书架，或导入你已有的电子书。" : "在线保存阅读进度、划线和想法。"}</p>
-            {session.user ? <Link href="/" className="button">去发现书籍</Link> : <button className="button primary" onClick={() => askLogin()}>登录页间</button>}
-        </Empty>}
     </div>;
 }
 
@@ -238,29 +209,6 @@ function FeedPage() {
                 <Link href="/" className="text-link">去翻一本书 <Icon name="arrow" size={17}/></Link></aside>
         </div>
     </div>;
-}
-
-function JoinPage({code}) {
-    const {session, askLogin, navigate, toast} = useApp();
-    const endpoint = `/api/join/${code}/`;
-    const {data, error} = useResource(endpoint);
-    const [busy, setBusy] = useState(false);
-    if (error) return <PageError error={error}/>;
-    if (!data) return <p className="boot">正在读取邀请…</p>;
-    async function join() {
-        if (!session.user) return askLogin(undefined, code);
-        setBusy(true);
-        try {
-            const {book} = await api(endpoint, {method: "POST"});
-            navigate(urlFor(book));
-            toast("已加入共读");
-        } catch (failure) { toast(message(failure)); }
-        finally { setBusy(false); }
-    }
-    return <div className="page join-page"><Empty icon="users" title={`一起读《${data.title}》`}>
-        <p>{data.author ? `${data.author} · ` : ""}加入共读，书友可以在同一段原文下交流。</p>
-        <button className="button primary" onClick={join} disabled={busy}>{session.user ? "加入共读" : "登录并加入"}</button>
-    </Empty></div>;
 }
 
 createRoot(document.getElementById("root")).render(<App/>);

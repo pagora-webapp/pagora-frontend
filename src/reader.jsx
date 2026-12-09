@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {api, urlFor} from "./api";
 import {NoteEditor} from "./overlays";
-import {BookSearch, Sharing} from "./reader-book-actions";
+import {BookSearch} from "./reader-book-actions";
+import {BookVisibilityForm} from "./book-visibility";
 import {loadChapter} from "./reader-content";
 import {useReadingPages} from "./reader-pagination";
 import {ReaderPanels} from "./reader-panels";
@@ -208,8 +209,8 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
                 <button className="button" onClick={changeShelf}>{book.saved ? "移出书架" : "加入书架"}</button>
                 <button className="button" onClick={toggleFinished}>{book.progress?.finished ? "恢复为在读" : "标记读完"}</button>
                 {book.owned && !book.featured && <>
-                    <button className="button primary" onClick={() => openModal("邀请共读", <Sharing path={path}/>)}>
-                        <Icon name="users" size={17}/> 邀请共读</button>
+                    <button className="button" onClick={() => openModal("书籍可见性", <BookVisibilityForm book={book} update={setBook}/>)}>
+                        {book.visibility === "public" ? "公开" : "私密"} · 修改可见性</button>
                     <a className="button" href={path + "source/"}><Icon name="download" size={17}/> 下载原文件</a>
                 </>}
             </div>

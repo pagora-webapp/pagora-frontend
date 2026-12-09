@@ -85,6 +85,11 @@ svg { flex: 0 0 auto; vertical-align: middle; }
 .book-section { margin-top: 36px; }
 .books-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
 .book-tile { min-width: 0; display: block; }
+.book-tile > a { display: block; }
+.book-tile-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.book-tile-meta:empty { display: none; }
+.book-privacy-trigger { display: inline-flex; align-items: center; gap: 4px; min-height: 31px; padding: 3px 7px; color: var(--green-hi); border-radius: 4px; font-size: 12px; margin-inline-start: auto; }
+.book-privacy-trigger:hover { background: var(--soft); }
 .cover-stage { background: #eff0e6; height: clamp(160px, 17.5vw, 234px); border-radius: 8px; display: grid; place-items: center; position: relative; overflow: hidden; }
 .cover-stage-sage { background: #edf0e6; }
 .cover-stage-ochre { background: #f0e9da; }
@@ -202,6 +207,14 @@ input[type=range], input[type=checkbox] { accent-color: var(--green); }
 #toast.visible { opacity: 1; transform: translate(-50%,0); }
 
 .book-cover { --cover-width: clamp(84px, 10vw, 136px); width: var(--cover-width); padding: calc(var(--cover-width) * .17) calc(var(--cover-width) * .1) 0; }
+.book-cover.book-cover-image { padding: 0; overflow: hidden; background: var(--surface); }
+.book-cover-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.book-privacy-title { font: 640 18px/1.4 var(--serif); overflow-wrap: anywhere; }
+.book-privacy fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.book-privacy-label { padding: 0; color: var(--muted); font-size: 13px; }
+.book-privacy fieldset label { grid-template-columns: auto 1fr; align-items: start; gap: 9px; padding: 9px 0; }
+.book-privacy input[type="radio"] { width: auto; margin: 5px 0 0; padding: 0; accent-color: var(--green); }
+.book-privacy small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
 .hero-cover { --cover-width: clamp(131px, 15vw, 201px); }
 
 @media (max-width: 850px) {

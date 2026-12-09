@@ -1,4 +1,4 @@
-import {createContext, useContext} from "react";
+import {createContext, useContext, useState} from "react";
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -26,6 +26,7 @@ const glyphs = {
     plus: (<><path d="M12 5v14M5 12h14"/></>),
     check: (<><path d="m4 12 5 5 11-11"/></>),
     lock: (<><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>),
+    globe: (<><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></>),
     more: (<><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" strokeWidth="3"/></>),
     download: (<><path d="M12 4v12m-4-4 4 4 4-4M5 17v3h14v-3"/></>),
     book: (<><path d="M6 3h13v18H6a3 3 0 0 1 0-6h13M3 18V6a3 3 0 0 1 3-3m2 4h7"/></>),
@@ -54,7 +55,13 @@ export function Avatar({user, size = ""}) {
 }
 
 export function BookCover({book, extra = ""}) {
+    const [failedUrl, setFailedUrl] = useState(null);
     const theme = ["ink", "sage", "ochre", "blue", "rose"].includes(book.cover) ? book.cover : "sage";
+    if (book.coverUrl && book.coverUrl !== failedUrl) {
+        return <span className={`book-cover book-cover-image ${extra}`} aria-hidden="true">
+            <img src={book.coverUrl} alt="" loading="lazy" decoding="async" onError={() => setFailedUrl(book.coverUrl)}/>
+        </span>;
+    }
     return <span className={`book-cover cover-${theme} ${book.featured && theme === "sage" ? "illustrated-cover" : ""} ${extra}`} aria-hidden="true">
         <span className="cover-frame"/><span className="cover-ornament"/>
         <span className="cover-title">{book.title}</span><span className="cover-author">{book.author}</span>
