@@ -319,3 +319,28 @@ input[type=range], input[type=checkbox] { accent-color: var(--green); }
 @keyframes drawer-in-start { from { transform: translateX(-100%); } }
 @keyframes drawer-in-end { from { transform: translateX(100%); } }
 @keyframes sheet-in { from { transform: translateY(100%); } }
+
+@media (pointer: coarse) {
+    html, body { touch-action: pan-x pan-y; overscroll-behavior: none; }
+    body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); -webkit-touch-callout: none; }
+    .topbar { padding-top: env(safe-area-inset-top); }
+    :is(button, a, img, .reader-folio, .reader-running-head) { -webkit-user-select: none; user-select: none; }
+    :is(.chapter-text, .note-card blockquote, .note-card > p, .comment p, input, textarea, select, [contenteditable]:not([contenteditable="false"])) {
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
+    }
+    img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"]) { font-size: max(16px, 1em); }
+    .dialog-surface { touch-action: pan-x pan-y; overscroll-behavior: contain; }
+    .dialog-surface.modal {
+        inset-block: var(--mobile-viewport-top, 0px) var(--mobile-viewport-bottom, 0px);
+        max-height: min(calc(var(--mobile-viewport-height, 100dvh) - 24px), 750px);
+    }
+    .dialog-surface.bottom-sheet {
+        bottom: var(--mobile-viewport-bottom, 0px);
+        max-height: min(calc(var(--mobile-viewport-height, 100dvh) - 55px), 710px);
+        padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right));
+    }
+    .dialog-surface.drawer { padding-inline: max(22px, env(safe-area-inset-left)) max(22px, env(safe-area-inset-right)); }
+}

@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api, urlFor} from "./api";
 import {BookTiles, Shelf} from "./bookshelf";
+import {installMobileInteractions} from "./mobile-interactions";
 import {AccountDialog, AuthDialog, ImportForm, ModalHost, NoteCard, SearchDialog} from "./overlays";
 import {Reader} from "./reader";
 import {useResource} from "./resource";
@@ -45,6 +46,7 @@ function App() {
         const show = () => openModal("导入电子书", <ImportForm/>);
         session.user ? show() : askLogin(show);
     };
+    useEffect(installMobileInteractions, []);
     useEffect(() => {
         const pending = new AbortController();
         api("/api/session/", {signal: pending.signal}).then(setSession).catch(error => {

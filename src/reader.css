@@ -201,3 +201,8 @@
     .selection-toolbar { top: auto !important; bottom: calc(5px + env(safe-area-inset-bottom)); left: 50% !important; transform: translateX(-50%); }
     .selection-toolbar button { min-height: 44px; padding: 8px 13px; }
 }
+
+@media (pointer: coarse) {
+    .reader-page-viewport { touch-action: pan-y; overscroll-behavior-x: none; }
+    .reader-toc nav, .reader-note-list { overscroll-behavior-y: contain; }
+}
