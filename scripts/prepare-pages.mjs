@@ -11,5 +11,4 @@ await Promise.all(["shelf", "feed"].map(async route => {
 await Promise.all([
     copyFile(index, new URL("404.html", output)),
     writeFile(new URL(".nojekyll", output), ""),
-    writeFile(new URL("CNAME", output), "pagora.jyonn.space\n"),
 ]);
