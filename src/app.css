@@ -421,3 +421,30 @@ input[type=range], input[type=checkbox] { accent-color: var(--green); }
     .import-file { padding: 14px 10px; gap: 8px; }
     .import-file > svg { width: 23px; }
 }
+
+.dialog-form.thought-form { gap: 15px; }
+.thought-form .thought-quote { margin: 0; font: 560 16px/1.65 var(--serif); }
+.thought-actions { display: flex; justify-content: flex-end; padding-top: 13px; border-top: 1px solid var(--line); }
+.thought-save { min-width: 78px; }
+.share-panel { display: grid; gap: 15px; }
+.share-quote { display: grid; gap: 12px; padding: 19px; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; color: var(--green-hi); }
+.share-reader { display: flex; gap: 9px; align-items: center; color: var(--ink); }
+.share-reader strong { min-width: 0; overflow-wrap: anywhere; }
+.share-quote > svg { margin-block-start: 4px; }
+.share-quote blockquote { margin: 0; padding: 0; border: 0; font: 650 clamp(19px, 4vw, 24px)/1.55 var(--serif); }
+.share-quote p { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.share-quote p span { padding-inline: 3px; }
+.share-caption { font-size: 13px; }
+.share-book { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 15px; padding: 15px;
+    background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
+.share-book .book-cover { --cover-width: 88px; }
+.share-book h3 { font: 710 clamp(19px, 5vw, 25px)/1.3 var(--serif); overflow-wrap: anywhere; }
+.share-book p { margin-top: 4px; }
+.share-description { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.share-permission { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 14px; }
+.share-permission svg { margin-top: 3px; }
+.share-permission .text-link { margin-top: 8px; }
+.share-link-label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+.share-link-label input { font-size: 13px; min-height: 41px; }
+.share-actions { justify-content: flex-end; align-items: center; margin: 0; }
+.share-link-block .share-actions { margin-top: 12px; }

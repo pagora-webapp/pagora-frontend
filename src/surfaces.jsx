@@ -1,7 +1,7 @@
 import {useId, useLayoutEffect, useRef} from "react";
 import {Icon} from "./ui";
 
-function DialogSurface({title, open = true, close, children, placement = "modal"}) {
+function DialogSurface({title, open = true, close, children, placement = "modal", className = ""}) {
     const dialog = useRef(null);
     const titleId = useId();
     const gesture = useRef(null);
@@ -19,7 +19,7 @@ function DialogSurface({title, open = true, close, children, placement = "modal"
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
     }
 
-    return <dialog ref={dialog} className={`dialog-surface ${placement}`} aria-labelledby={titleId}
+    return <dialog ref={dialog} className={`dialog-surface ${placement} ${className}`} aria-labelledby={titleId}
         onCancel={event => { event.preventDefault(); close(); }} onClick={dismissBackdrop}>
         {open && <>
             {placement === "bottom-sheet" && <div className="sheet-handle" aria-hidden="true"

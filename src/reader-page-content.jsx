@@ -1,6 +1,7 @@
 import {Fragment, memo, useEffect, useRef, useState} from "react";
 import {apiUrl} from "./api";
 import {offlineImage} from "./offline-books";
+import {asCornerQuotes, offsetAtPoint, sentenceAt} from "./reader-text";
 
 function Illustration({image, index, path, owner, viewport, ready, offline}) {
     const figure = useRef(null);
@@ -68,11 +69,13 @@ function sectionsOf(text, letters, headings, toc, chapter) {
     });
 }
 
-export const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes, showMarks, focus,
+export const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes, marks, showMarks, cornerQuotes, focus,
     contentRef, path, owner, viewport, ready}) {
     const {text, headings = [], images} = chapter;
-    const letters = Array.from(text);
-    const marks = notes.filter(note => (showMarks || note.own) && note.end > note.start);
+    const display = cornerQuotes ? asCornerQuotes(text) : text;
+    const letters = Array.from(display);
+    const ranges = marks ? [...marks.own, ...(showMarks ? marks.shared : [])] :
+        notes.filter(note => (showMarks || note.own) && note.end > note.start).map(note => [note.start, note.end]);
     let nextImage = 0;
     const paragraphs = sectionsOf(text, letters, headings, toc, chapter.number);
     return <div className="chapter-text" id="chapter-text" ref={contentRef}>{paragraphs.map(({start, end, separator, pageBreak}, index) => {
@@ -86,18 +89,31 @@ export const PageText = memo(function PageText({chapter, toc, leadWithSourceHead
             positions.set(position, atPosition);
             nextImage++;
         }
-        const active = marks.filter(note => note.start < end && note.end > start);
-        const breaks = [...new Set([start, end, ...positions.keys(), ...active.flatMap(note =>
-            [Math.max(start, note.start), Math.min(end, note.end)])])].sort((a, b) => a - b);
+        const active = ranges.filter(([from, to]) => from < end && to > start);
+        const breaks = [...new Set([start, end, ...positions.keys(), ...active.flatMap(([from, to]) =>
+            [Math.max(start, from), Math.min(end, to)])])].sort((a, b) => a - b);
         const pieces = breaks.map((from, step) => {
             const to = breaks[step + 1];
             let fragment;
             if (to !== undefined) {
                 const word = letters.slice(from, to).join("");
-                const hits = active.filter(note => note.start <= from && note.end >= to);
-                fragment = separator ? <span className="reader-separator">{word}</span> : hits.length ?
-                    <mark className={hits.some(note => note.own) ? "own-mark" : "shared-mark"}
-                        onClick={() => { if (window.getSelection()?.isCollapsed) focus(hits[0].id); }}>{word}</mark> : word;
+                const marked = active.some(([left, right]) => left <= from && right >= to);
+                function openSentence(event, keyboard = false) {
+                    if (!keyboard && !window.getSelection()?.isCollapsed) return;
+                    const paragraph = event.currentTarget.closest(".reader-paragraph");
+                    const point = keyboard ? null : offsetAtPoint(paragraph, event.clientX, event.clientY);
+                    const offset = Math.max(from, Math.min(to - 1, start + (point ?? from - start)));
+                    const sentence = sentenceAt(letters.slice(start, end).join(""), offset - start);
+                    if (sentence) focus({...sentence, start: start + sentence.start, end: start + sentence.end});
+                }
+                fragment = separator ? <span className="reader-separator">{word}</span> : marked ?
+                    <mark role="button" tabIndex={0} title="查看句子点评" onClick={openSentence}
+                        onKeyDown={event => {
+                            if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                openSentence(event, true);
+                            }
+                        }}>{word}</mark> : word;
             }
             return <Fragment key={from}>{positions.get(from)}{fragment}</Fragment>;
         });

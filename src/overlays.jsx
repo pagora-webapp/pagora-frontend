@@ -38,9 +38,10 @@ export function useForm(action) {
     async function submit(event) {
         event.preventDefault();
         const form = event.currentTarget;
+        const submitter = event.nativeEvent.submitter;
         setError("");
         setBusy(true);
-        try { await action(new FormData(form), form); }
+        try { await action(new FormData(form), form, submitter); }
         catch (failure) { setError(message(failure)); }
         finally { setBusy(false); }
     }
@@ -55,8 +56,8 @@ export function ImportForm() {
     const [fileError, setFileError] = useState("");
     function choose(next) {
         if (!next) return;
-        if (!/\.(epub|txt|pdf)$/i.test(next.name) || next.size > 25 * 1024 * 1024 || !next.size) {
-            setFileError("请选择不超过 25 MB 的 EPUB、TXT 或 PDF 文件。");
+        if (!/\.(epub|mobi|azw3?|txt|pdf)$/i.test(next.name) || next.size > 25 * 1024 * 1024 || !next.size) {
+            setFileError("请选择不超过 25 MB 的 EPUB、MOBI、AZW、AZW3、TXT 或 PDF 文件。");
             return;
         }
         setFileError("");
@@ -83,10 +84,10 @@ export function ImportForm() {
             <Icon name={file ? "book" : "upload"} size={30}/>
             <div><strong>{file?.name || "选择或拖入电子书"}</strong>
                 <p>{file ? new Intl.NumberFormat("zh-CN", {style: "unit", unit: file.size < 1048576 ? "kilobyte" : "megabyte",
-                    maximumFractionDigits: 1}).format(file.size / (file.size < 1048576 ? 1024 : 1048576)) : "EPUB、TXT、PDF · 最多 25 MB"}</p></div>
+                    maximumFractionDigits: 1}).format(file.size / (file.size < 1048576 ? 1024 : 1048576)) : "EPUB、MOBI、AZW、AZW3、TXT、PDF · 25 MB 以内"}</p></div>
             <button type="button" className="button" disabled={busy} onClick={() => fileInput.current.click()}>
                 {file ? "更换" : "选文件"}</button>
-            <input ref={fileInput} type="file" accept=".epub,.txt,.pdf" hidden onChange={event => {
+            <input ref={fileInput} type="file" accept=".epub,.mobi,.azw,.azw3,.txt,.pdf" hidden onChange={event => {
                 choose(event.target.files[0]);
                 event.target.value = "";
             }}/>
@@ -115,19 +116,22 @@ export function SearchDialog({books}) {
 
 export function NoteEditor({note, save}) {
     const {closeModal, toast} = useApp();
-    const {busy, error, submit} = useForm(async data => {
-        await save({body: data.get("body") ?? "", visibility: data.get("visibility")});
+    const {busy, error, submit} = useForm(async (data, _form, submitter) => {
+        const visibility = submitter?.value === "shared" ? "shared" : "private";
+        await save({body: data.get("body") ?? "", visibility});
         closeModal();
-        toast("已保存");
+        toast(visibility === "shared" ? "已保存，读者可见" : "已私密保存");
     });
-    return <form className="dialog-form" onSubmit={submit}>
-        <blockquote>{note.quote}</blockquote>
+    return <form className="dialog-form thought-form" onSubmit={submit}>
+        <blockquote className="thought-quote">{note.quote}</blockquote>
         {note.kind === "note" && <label>我的想法<textarea name="body" maxLength={3000} rows={5}
             placeholder="读到这里，你想到了什么？" defaultValue={note.body} required/></label>}
-        <label>可见范围<select name="visibility" defaultValue={note.visibility || "private"}>
-            <option value="private">仅自己</option><option value="shared">读者可见</option></select></label>
         <p className="form-error" role="alert">{error}</p>
-        <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy}>保存</button></div>
+        <div className="dialog-actions thought-actions">
+            <button className="button thought-private" type="submit" value="private" disabled={busy}>
+                <Icon name="lock" size={16}/> 私密保存</button>
+            <button className="button primary thought-save" type="submit" value="shared" title="读者可见" disabled={busy}>保存</button>
+        </div>
     </form>;
 }
 
@@ -138,7 +142,7 @@ function Comments({endpoint, initial, refresh}) {
         const update = await api(endpoint, {method: "POST", data: {body: data.get("body")}});
         setComments(update.comments);
         form.reset();
-        await refresh();
+        await refresh(update.replies ?? update.comments.length);
     });
     return <>
         <div className="comments">{comments.length ? comments.map((row, index) =>
@@ -159,7 +163,7 @@ function DeleteNote({note, endpoint, refresh}) {
         try {
             await api(endpoint, {method: "DELETE"});
             closeModal();
-            await refresh();
+            await refresh({id: note.id, deleted: true});
             toast("已删除");
         } catch (error) { toast(message(error)); }
         finally { setBusy(false); }
@@ -169,9 +173,10 @@ function DeleteNote({note, endpoint, refresh}) {
             <button className="button danger" onClick={remove} disabled={busy}>删除</button></div></>;
 }
 
-export function NoteCard({note, refresh, feed = false, spotlight = false}) {
+export function NoteCard({note, refresh, feed = false, spotlight = false, discussion = false}) {
     const {session, askLogin, openModal, toast} = useApp();
     const [busy, setBusy] = useState(false);
+    const [inlineComments, setInlineComments] = useState(null);
     const endpoint = `/api/notes/${note.id}/`;
     const label = {bookmark: "书签", highlight: "划线", note: "想法"}[note.kind];
     const jump = urlFor(note.book.id, note.chapter, note.start, note.id);
@@ -180,25 +185,31 @@ export function NoteCard({note, refresh, feed = false, spotlight = false}) {
         setBusy(true);
         try {
             switch (action) {
-                case "like":
-                    await api(endpoint + "reaction/", {method: note.liked ? "DELETE" : "POST"});
-                    await refresh();
+                case "like": {
+                    const {likes} = await api(endpoint + "reaction/", {method: note.liked ? "DELETE" : "POST"});
+                    await refresh({id: note.id, likes, liked: !note.liked});
                     break;
+                }
                 case "follow":
                     await api(`/api/readers/${note.user.id}/follow/`, {method: note.followed ? "DELETE" : "POST"});
                     await refresh();
                     break;
                 case "comments": {
+                    if (discussion && inlineComments) {
+                        setInlineComments(null);
+                        break;
+                    }
                     const path = endpoint + "comments/";
                     const {comments} = await api(path);
-                    openModal("笔记回应", <Comments endpoint={path} initial={comments} refresh={refresh}/>);
+                    if (discussion) setInlineComments(comments);
+                    else openModal("笔记回应", <Comments endpoint={path} initial={comments} refresh={refresh}/>);
                     break;
                 }
                 case "edit":
                     openModal(note.kind === "highlight" ? "设置划线" : "写下想法",
                         <NoteEditor note={note} save={async data => {
-                            await api(endpoint, {method: "PATCH", data});
-                            await refresh();
+                            const result = await api(endpoint, {method: "PATCH", data});
+                            await refresh(result.note);
                         }}/>);
                     break;
                 case "delete":
@@ -208,22 +219,23 @@ export function NoteCard({note, refresh, feed = false, spotlight = false}) {
         } catch (error) { toast(message(error)); }
         finally { setBusy(false); }
     }
-    return <article className={`note-card${spotlight ? " spotlight" : ""}`} data-note-id={note.id}>
+    return <article className={`note-card${spotlight ? " spotlight" : ""}${discussion ? " discussion-card" : ""}`} data-note-id={note.id}>
         <div className="note-by"><Avatar user={note.user}/><div><strong>{note.user.name}</strong>
-            <small>{feed ? note.book.title : note.chapterTitle} · {label}</small></div>
+            {!discussion && <small>{feed ? note.book.title : note.chapterTitle} · {label}</small>}</div>
             {!note.own && feed && <button className="link-button note-follow" disabled={busy}
                 onClick={() => interact("follow")}>{note.followed ? "已关注" : "关注"}</button>}
             {note.own && <span className="note-scope">{note.visibility === "private" ?
                 <><Icon name="lock" size={14}/> 私密</> : "读者可见"}</span>}
         </div>
-        {note.quote ? <blockquote><Link href={jump}>{note.quote}</Link></blockquote> :
-            <Link href={jump} className="link-button">定位书签 <Icon name="arrow" size={14}/></Link>}
+        {!discussion && (note.quote ? <blockquote><Link href={jump}>{note.quote}</Link></blockquote> :
+            <Link href={jump} className="link-button">定位书签 <Icon name="arrow" size={14}/></Link>)}
         {note.body && <p>{note.body}</p>}
         <div className="note-actions">
             {note.visibility === "shared" && <>
                 <button className={`icon-button ${note.liked ? "liked" : ""}`} aria-label={note.liked ? "取消喜欢" : "喜欢"}
                     aria-pressed={note.liked} disabled={busy} onClick={() => interact("like")}><Icon name="heart" size={17}/> {note.likes}</button>
                 <button className="icon-button" aria-label="评论" disabled={busy}
+                    aria-expanded={discussion ? Boolean(inlineComments) : undefined}
                     onClick={() => interact("comments")}><Icon name="feed" size={17}/> {note.replies}</button>
             </>}
             {note.own && <>
@@ -231,5 +243,8 @@ export function NoteCard({note, refresh, feed = false, spotlight = false}) {
                 <button className="link-button" disabled={busy} onClick={() => interact("delete")}>删除</button>
             </>}
         </div>
+        {inlineComments && note.visibility === "shared" && <div className="discussion-replies">
+            <Comments endpoint={endpoint + "comments/"} initial={inlineComments}
+                refresh={replies => refresh({id: note.id, replies})}/></div>}
     </article>;
 }

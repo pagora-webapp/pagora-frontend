@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {NoteCard} from "./overlays";
+import {PassageDiscussion} from "./reader-discussion";
 import {twoPageQuery} from "./reader-spread";
 import {ReadingContents} from "./reader-toc";
 import {useResource} from "./resource";
@@ -17,7 +18,7 @@ function useWideReader() {
     return wide;
 }
 
-function ReaderMenu({open, search, actions, bookmark, turn, canGoBack, canGoForward}) {
+function ReaderMenu({open, search, actions, bookmark, shareBook, turn, canGoBack, canGoForward}) {
     const items = [
         ["list", "目录", () => open("toc")], ["note", "读者笔记", () => open("notes")], ["settings", "阅读设置", () => open("settings")],
         ["search", "搜索书内", search], ["bookmark", "添加书签", bookmark], ["more", "书籍操作", actions],
@@ -27,6 +28,7 @@ function ReaderMenu({open, search, actions, bookmark, turn, canGoBack, canGoForw
             <button key={icon} type="button" onClick={action}><Icon name={icon} size={22}/>{label}</button>)}</div>
         <div className="reader-menu-links">
             <Link href="/shelf/" className="link-button"><Icon name="back" size={16}/> 书架</Link>
+            <button className="text-link reader-share-book" onClick={shareBook}><Icon name="share" size={16}/> 分享书籍</button>
             <div>
                 <button type="button" className="icon-button" aria-label="上一页" disabled={!canGoBack} onClick={() => turn(-1)}>
                     <Icon name="prev" size={19}/></button>
@@ -51,6 +53,8 @@ function ReaderSettings({settings, update}) {
             <option value="1.65">紧凑</option><option value="1.95">舒展</option><option value="2.25">宽松</option></select></label>
         <label className="checkbox-label"><input type="checkbox" name="showMarks" checked={settings.showMarks}
             onChange={event => change("showMarks", event.target.checked)}/>显示书友划线</label>
+        <label className="checkbox-label"><input type="checkbox" name="cornerQuotes" checked={settings.cornerQuotes}
+            onChange={event => change("cornerQuotes", event.target.checked)}/>中文直角引号 『』「」</label>
     </div>;
 }
 
@@ -95,13 +99,14 @@ function NotesPanel({path, chapter, rows, spotlight, refresh, revision, bookmark
     </div>;
 }
 
-const titles = {menu: "阅读菜单", toc: "目录", notes: "读者笔记", settings: "阅读设置"};
+const titles = {menu: "阅读菜单", toc: "目录", notes: "读者笔记", settings: "阅读设置", discussion: "句子点评"};
 
-export function ReaderPanels({panel, open, close, book, toc, activePath, chapterCount, settings, update, notes, tools}) {
+export function ReaderPanels({panel, open, close, book, toc, activePath, chapterCount, settings, update, notes, discussion, tools}) {
     const wide = useWideReader();
     if (!panel) return null;
     const Surface = wide && panel !== "menu" ? Drawer : BottomSheet;
-    return <Surface key={panel} title={titles[panel]} close={close} side={panel === "toc" ? "start" : "end"}>
+    return <Surface key={panel} title={titles[panel]} close={close} side={panel === "toc" ? "start" : "end"}
+        className={panel === "discussion" ? "passage-drawer" : ""}>
         {panel === "menu" && <ReaderMenu open={open} {...tools}/>}
         {panel === "settings" && <ReaderSettings settings={settings} update={update}/>}
         {panel === "toc" && <div className="reader-toc">
@@ -109,5 +114,6 @@ export function ReaderPanels({panel, open, close, book, toc, activePath, chapter
             <ReadingContents bookId={book.id} items={toc} activePath={activePath} onNavigate={close}/>
         </div>}
         {panel === "notes" && <NotesPanel {...notes}/>}
+        {panel === "discussion" && discussion && <PassageDiscussion {...discussion} key={discussion.selection.start}/>}
     </Surface>;
 }

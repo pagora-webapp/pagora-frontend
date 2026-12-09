@@ -10,6 +10,7 @@ import {useAppearance} from "./appearance";
 import {FriendsPage} from "./friends";
 import {Reader} from "./reader";
 import {useResource} from "./resource";
+import {SharedContent} from "./sharing";
 import {canUseOffline, libraryPath, loadLibrary, rememberSession, restoreOfflineSession} from "./offline-books";
 import {Toast} from "./surfaces";
 import {AppContext, Avatar, BookCover, Empty, Icon, Link, PageError, message, useApp} from "./ui";
@@ -104,6 +105,8 @@ function App() {
 
     const url = new URL(route, location.origin);
     const [section, key] = url.pathname.split("/").filter(Boolean);
+    const shareType = url.searchParams.has("excerpt") ? "excerpt" : url.searchParams.has("book") ? "book" : null;
+    const shareId = !section && shareType ? url.searchParams.get(shareType) : null;
     useEffect(() => {
         const reading = section === "read";
         if (!reading) {
@@ -120,9 +123,12 @@ function App() {
                 !session ? <p className="boot">正在打开页间…</p> :
                 section === "read" ? <Reader key={`${route}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
                 (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"}/> :
-                <LibraryPage key={`${route}:${session.user?.id || ""}`} page={section} imported={url.searchParams.has("imported")}/>}
+                <LibraryPage key={`${route}:${session.user?.id || ""}`} page={section}
+                    imported={url.searchParams.has("imported") || url.searchParams.has("uploads")}/>}
         </main>
         {session && <AccountDrawer section={account}/>}
+        {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}`} type={shareType}
+            id={shareId} close={() => navigate("/", {replace: true})}/>}
         <ModalHost modal={modal} close={closeModal}/>
         <Toast message={notice}/>
     </AppContext.Provider>;

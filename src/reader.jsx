@@ -9,10 +9,11 @@ import {localReadingPosition, useReadingProgress} from "./reader-progress";
 import {ReadingSpread} from "./reader-spread";
 import {locateEntry} from "./reader-toc";
 import {useResource} from "./resource";
+import {ShareBookForm, ShareExcerptForm} from "./sharing";
 import {Icon, PageError, message, useApp} from "./ui";
 
 const preferenceKey = "pagora-reader-settings";
-const defaults = {theme: "system", size: 19, spacing: 1.95, showMarks: true};
+const defaults = {theme: "system", size: 19, spacing: 1.95, showMarks: true, cornerQuotes: true};
 
 function preferences() {
     try {
@@ -22,6 +23,7 @@ function preferences() {
             size: Math.min(28, Math.max(16, Number(stored.size) || defaults.size)),
             spacing: [1.65, 1.95, 2.25].includes(stored.spacing) ? stored.spacing : defaults.spacing,
             showMarks: stored.showMarks !== false,
+            cornerQuotes: stored.cornerQuotes !== false,
         };
     } catch { return {...defaults}; }
 }
@@ -99,10 +101,12 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
 function ReadingView({path, initialBook, chapters, toc, chapter, params, startOffset, cacheState, retryCache}) {
     const {session, askLogin, openModal, closeModal, navigate, toast, appearance} = useApp();
     const [book, setBook] = useState(initialBook);
-    const [rows, setRows] = useState(chapter.notes);
+    const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
+    const {rows, marks} = annotations;
     const [revision, setRevision] = useState(0);
-    const [spotlight, setSpotlight] = useState(() => queryNumber(params, "note", null));
+    const spotlight = queryNumber(params, "note", null);
     const [panel, setPanel] = useState(() => spotlight === null ? null : "notes");
+    const [passage, setPassage] = useState(null);
     const [settings, setSettings] = useState(preferences);
     const viewport = useRef(null), columns = useRef(null), content = useRef(null);
     const saved = useRef(initialBook.saved);
@@ -121,7 +125,7 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
     const initialPositionSaved = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
-    const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, rows);
+    const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations);
     const {page, total, breadth, ready} = status;
     const {save, schedule, pause} = useReadingProgress(path, initialBook.id, chapter.number, anchor, saved);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
@@ -139,6 +143,10 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     useEffect(() => {
         document.title = `${book.title} · 页间`;
     }, [book.title]);
+
+    useEffect(() => {
+        setAnnotations({rows: chapter.notes, marks: chapter.marks});
+    }, [chapter]);
 
     useEffect(() => {
         if (!ready || initialPositionSaved.current) return;
@@ -169,16 +177,17 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
 
     const closePanel = useCallback(() => setPanel(null), []);
     const showMenu = useCallback(() => setPanel("menu"), []);
-    const focusNote = useCallback(id => {
-        setSpotlight(id);
-        setPanel("notes");
+    const focusPassage = useCallback(selection => {
+        setPassage(selection);
+        setPanel("discussion");
     }, []);
 
-    async function refreshNotes() {
-        const updated = await api(path + `chapters/${chapter.number}/`);
-        updateChapterNotes(session.user?.id, path + `chapters/${chapter.number}/`, updated.notes);
-        setRows(updated.notes);
-        setRevision(value => value + 1);
+    async function refreshNotes({keepDiscussion = false} = {}) {
+        const endpoint = path + `chapters/${chapter.number}/`;
+        const updated = await api(endpoint);
+        updateChapterNotes(session.user?.id, endpoint, updated);
+        setAnnotations({rows: updated.notes, marks: updated.marks});
+        if (!keepDiscussion) setRevision(value => value + 1);
     }
 
     async function note(fields) {
@@ -187,28 +196,21 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     }
 
     async function selectedAction({start, end, quote}, kind) {
-        if (kind === "copy" || kind === "share") {
-            const text = kind === "share" ? `“${quote.trim()}”\n——《${book.title}》 · ${book.author}` : quote;
-            const share = {title: `《${book.title}》书摘`, text};
-            if (kind === "share" && (book.featured || book.visibility === "public")) {
-                share.url = new URL(urlFor(book.id, chapter.number, start), location.origin).href;
-            }
+        if (kind === "copy") {
             try {
-                if (kind === "share" && navigator.share && (!navigator.canShare || navigator.canShare(share))) {
-                    await navigator.share(share);
-                } else {
-                    await navigator.clipboard.writeText([text, share.url].filter(Boolean).join("\n"));
-                    toast(kind === "copy" ? "已复制所选文字" : "书摘已复制");
-                }
-            } catch (error) {
-                if (error.name !== "AbortError") openModal(kind === "copy" ? "复制所选文字" : share.title,
-                    <textarea className="quote-copy" aria-label="可复制文字" value={[text, share.url].filter(Boolean).join("\n")}
-                        rows={5} readOnly onFocus={event => event.target.select()}/>);
+                await navigator.clipboard.writeText(quote);
+                toast("已复制所选文字");
+            } catch {
+                openModal("复制所选文字", <textarea className="quote-copy" aria-label="可复制文字" value={quote}
+                    rows={5} readOnly onFocus={event => event.target.select()}/>);
             }
             return;
         }
-        if (chapter.offline || !navigator.onLine) return toast("联网后可以保存划线和想法");
+        if (chapter.offline || !navigator.onLine) return toast(kind === "share" ? "联网后可以生成书摘链接" : "联网后可以保存划线和想法");
         if (!session.user) return askLogin();
+        if (end - start > 800) return toast("请选择 800 字以内的一段正文");
+        if (kind === "share") return openModal("分享书摘", <ShareExcerptForm book={book} chapter={chapter.number}
+            selection={{start, end, quote}}/>);
         const selection = {kind, start, end, quote, visibility: "private", clientId: crypto.randomUUID()};
         if (kind === "note") {
             openModal("写下想法", <NoteEditor note={selection} save={changes => note({...selection, ...changes})}/>);
@@ -267,7 +269,10 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         closePanel();
         openModal(book.title, <>
             <p className="muted">{book.author}{book.description ? ` · ${book.description}` : ""}</p>
+            {cacheState === "error" && !chapter.offline && <p className="muted reader-offline-action">
+                离线缓存暂未完成。 <button className="text-link" onClick={() => { retryCache(); closeModal(); }}>重试</button></p>}
             <div className="dialog-actions">
+                <button className="button" onClick={shareBook}><Icon name="share" size={17}/> 分享书籍</button>
                 <button className="button" onClick={changeShelf}>{book.saved ? "移出书架" : "加入书架"}</button>
                 <button className="button" onClick={toggleFinished}>{book.progress?.finished ? "恢复为在读" : "标记读完"}</button>
                 {book.owned && !book.featured && !chapter.offline &&
@@ -276,10 +281,16 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         </>);
     }
 
+    function shareBook() {
+        closePanel();
+        openModal("分享书籍", <ShareBookForm book={book}/>);
+    }
+
     const tools = {
         search: () => { closePanel(); openModal("搜索书内", <BookSearch path={path} bookId={book.id}/>); },
         bookmark: () => { closePanel(); bookmark(); },
         actions: bookActions,
+        shareBook,
         turn: direction => { closePanel(); flip(direction); },
         canGoBack: ready && Boolean(previous || page > 0),
         canGoForward: ready && Boolean(next || page + breadth < total),
@@ -289,11 +300,13 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     return <div className="reader" id="reader" data-theme={theme}
         style={{"--reading-size": `${settings.size}px`, "--reading-spacing": settings.spacing}}>
         <ReadingSpread book={book} chapter={chapter} toc={toc} sectionContext={sectionContext} leadWithSourceHeading={Boolean(sourceTitle)}
-            status={status} viewport={viewport} columns={columns} content={content} rows={rows} settings={settings}
-            path={path} owner={session.user?.id} focusNote={focusNote} flip={flip} showMenu={showMenu}
-            select={selectedAction} previous={previous} next={next} cacheState={cacheState} retryCache={retryCache}/>
+            status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
+            path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
+            select={selectedAction} previous={previous} next={next}/>
         <ReaderPanels panel={panel} open={setPanel} close={closePanel} book={book} toc={toc} activePath={activePath}
             chapterCount={chapters.length} settings={settings} update={updateSettings} tools={tools}
+            discussion={passage && {path, chapter: chapter.number, selection: passage, revision, refresh: refreshNotes, select: selectedAction,
+                offline: chapter.offline || session.offline}}
             notes={{path, chapter: chapter.number, rows, spotlight, refresh: refreshNotes, revision, bookmark}}/>
     </div>;
 }

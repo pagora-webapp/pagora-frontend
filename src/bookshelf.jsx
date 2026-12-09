@@ -1,10 +1,12 @@
 import {useState} from "react";
 import {urlFor} from "./api";
 import {localReadingPosition} from "./reader-progress";
+import {ShareBookForm} from "./sharing";
 import {BookEditForm} from "./book-edit";
 import {BookCover, Empty, Icon, Link, useApp} from "./ui";
 
 export function BookTiles({books, manage}) {
+    const {openModal} = useApp();
     if (!books.length) return null;
     return <div className="books-grid">{books.map(book => <article className="book-tile" key={book.id}>
         <Link href={urlFor(book.id)}>
@@ -16,6 +18,10 @@ export function BookTiles({books, manage}) {
         </Link>
         <div className="book-tile-meta">
             {book.progress && !book.progress.finished && <span className="tile-progress">第 {book.progress.chapter + 1} / {book.chapterCount} 节</span>}
+            {(book.visibility === "public" || book.featured) && <button type="button" className="book-privacy-trigger"
+                aria-label={`分享《${book.title}》`} onClick={() => openModal("分享书籍", <ShareBookForm book={book}/>)}>
+                <Icon name="share" size={15}/> 分享
+            </button>}
             {manage && book.owned && !book.featured && <button type="button" className="book-privacy-trigger"
                 aria-label={`编辑《${book.title}》`}
                 onClick={() => manage(book)}>

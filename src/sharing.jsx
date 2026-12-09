@@ -1,0 +1,137 @@
+import {useRef, useState} from "react";
+import {api, urlFor} from "./api";
+import {useResource} from "./resource";
+import {asCornerQuotes} from "./reader-text";
+import {Modal} from "./surfaces";
+import {Avatar, BookCover, Icon, Link, message, useApp} from "./ui";
+
+const identifier = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+
+function shareURL(key, id) {
+    const url = new URL("/", location.origin);
+    url.searchParams.set(key, id);
+    return url.href;
+}
+
+function Quote({reader, book, text}) {
+    return <div className="share-quote">
+        <div className="share-reader"><Avatar user={reader}/><strong>{reader.name}</strong></div>
+        <Icon name="quote" size={29}/>
+        <blockquote>{text}</blockquote>
+        <p>《{book.title}》 <span>·</span> {book.author}</p>
+    </div>;
+}
+
+function ShareBookSummary({book}) {
+    return <div className="share-book"><BookCover book={book}/><div>
+        <h3>{book.title}</h3><p className="muted">{book.author}</p>
+        {book.description && <p className="share-description">{book.description}</p>}
+    </div></div>;
+}
+
+function ShareLink({url, title}) {
+    const field = useRef(null);
+    const {toast} = useApp();
+    const nativeShare = typeof navigator.share === "function" && (!navigator.canShare || navigator.canShare({title, url}));
+    async function copy() {
+        try {
+            await navigator.clipboard.writeText(url);
+            toast("已复制链接");
+        } catch {
+            field.current.focus();
+            field.current.select();
+            toast("链接已选中，可手动复制");
+        }
+    }
+    async function share() {
+        try { await navigator.share({title, url}); }
+        catch (error) { if (error.name !== "AbortError") await copy(); }
+    }
+    return <div className="share-link-block">
+        <label className="share-link-label">分享链接
+            <input ref={field} readOnly value={url} onFocus={event => event.currentTarget.select()}/>
+        </label>
+        <div className="dialog-actions share-actions">
+            {nativeShare && <button className="button" onClick={share}><Icon name="share" size={17}/> 分享</button>}
+            <button className="button primary" onClick={copy}><Icon name="copy" size={17}/> 复制链接</button>
+        </div>
+    </div>;
+}
+
+export function ShareBookForm({book}) {
+    const publicBook = book.featured || book.visibility === "public";
+    return <div className="share-panel">
+        <ShareBookSummary book={book}/>
+        {publicBook ? <ShareLink title={`《${book.title}》 · 页间`} url={shareURL("book", book.id)}/> :
+            <div className="share-permission"><Icon name="lock" size={17}/><div>
+                <p>这本书为私密。公开后可以分享整本书。</p>
+                {book.owned && <Link href="/shelf/?uploads=1" className="text-link">前往「我的上传」管理可见范围 <Icon name="next" size={15}/></Link>}
+            </div></div>}
+    </div>;
+}
+
+export function ShareExcerptForm({book, chapter, selection}) {
+    const {session} = useApp();
+    const [id, setId] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    async function generate() {
+        setBusy(true);
+        setError("");
+        try {
+            const response = await api(`/api/books/${book.id}/excerpts/`, {
+                method: "POST", data: {chapter, start: selection.start, end: selection.end},
+            });
+            setId(response.id);
+        } catch (failure) { setError(message(failure)); }
+        finally { setBusy(false); }
+    }
+    return <div className="share-panel">
+        <Quote book={book} reader={session.user} text={selection.quote}/>
+        <p className="muted share-caption">持有链接的人可以看到所选文字、你的昵称和头像。</p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {id ? <ShareLink title={`《${book.title}》书摘 · 页间`} url={shareURL("excerpt", id)}/> :
+            <div className="dialog-actions share-actions">
+                <button className="button primary" onClick={generate} disabled={busy}>
+                    <Icon name="share" size={17}/> {busy ? "正在生成…" : "生成书摘链接"}</button>
+            </div>}
+    </div>;
+}
+
+export function SharedContent({type, id, close}) {
+    const {toast} = useApp();
+    const isExcerpt = type === "excerpt";
+    const valid = identifier.test(id);
+    const path = valid ? (isExcerpt ? `/api/excerpts/${id}/` : `/api/books/${id}/`) : null;
+    const {data, error} = useResource(path);
+    const [busy, setBusy] = useState(false);
+    const [revoked, setRevoked] = useState(false);
+    const [revokeError, setRevokeError] = useState("");
+    async function revoke() {
+        setBusy(true);
+        try {
+            await api(path, {method: "DELETE"});
+            setRevoked(true);
+            toast("书摘链接已撤销");
+        } catch (failure) { setRevokeError(message(failure)); }
+        finally { setBusy(false); }
+    }
+    const book = data?.book;
+    const unavailable = !valid || revoked || error?.status === 404 || (book && !isExcerpt && book.visibility !== "public" && !book.featured);
+    return <Modal title={isExcerpt ? "分享的书摘" : "分享的书籍"} close={close}>
+        {unavailable ? <p className="muted" role="status">{isExcerpt ? "这条书摘链接已失效。" : "这本书暂时无法通过分享链接打开。"}</p> :
+            error ? <p className="form-error" role="alert">{message(error)}</p> :
+            !data ? <p className="muted" role="status">正在打开分享…</p> :
+            <div className="share-panel">
+                {isExcerpt ? <Quote reader={data.reader} book={book} text={asCornerQuotes(data.quote)}/> : <ShareBookSummary book={book}/>}
+                <div className="dialog-actions share-actions">
+                    {isExcerpt && data.own && <button className="text-link" onClick={revoke} disabled={busy}>撤销链接</button>}
+                    {isExcerpt ? data.location &&
+                        <Link className="button primary" href={urlFor(data.location.book, data.location.chapter, data.location.start)}>
+                            打开原文 <Icon name="arrow" size={17}/></Link> :
+                        <Link className="button primary" href={urlFor(book.id)}>打开阅读 <Icon name="arrow" size={17}/></Link>}
+                </div>
+                {revokeError && <p className="form-error" role="alert">{revokeError}</p>}
+            </div>}
+    </Modal>;
+}

@@ -124,7 +124,7 @@ export function openChapter(owner, path) {
         }
         let body = await readJSON(owner, path).catch(() => null);
         if (body) {
-            body = {...body, notes: details.notes};
+            body = {...body, notes: details.notes, marks: details.marks};
         } else {
             body = combineChapter(details, await loadChapter(contentURL(path, details), {}));
         }
@@ -138,10 +138,15 @@ export function openChapter(owner, path) {
     return task;
 }
 
-export function updateChapterNotes(owner, path, notes) {
+export function updateChapterNotes(owner, path, {notes, marks}) {
     const key = memoryKey(owner, path);
     const cached = chapters.get(key);
-    if (cached) cached.body = {...cached.body, notes};
+    if (cached) {
+        cached.body = {...cached.body, notes, marks};
+        read(owner, path).then(value => {
+            if (value) return putJSON(owner, path, cached.body);
+        }).catch(() => {});
+    }
 }
 
 export async function offlineImage(owner, path) {

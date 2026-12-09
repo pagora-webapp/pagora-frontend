@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {PageText} from "./reader-page-content";
+import {offsetAtPoint, sentenceAt} from "./reader-text";
 import {Icon} from "./ui";
 
 export const twoPageQuery = "(min-width: 980px) and (hover: hover) and (pointer: fine)";
@@ -23,20 +24,16 @@ function captureSelection(content) {
     return captureRange(content, selected?.rangeCount ? selected.getRangeAt(0) : null);
 }
 
-function sentenceAt(content, x, y) {
-    const caret = document.caretPositionFromPoint?.(x, y) ?? document.caretRangeFromPoint?.(x, y);
-    const node = caret?.offsetNode ?? caret?.startContainer;
-    const paragraph = node?.parentElement?.closest(".reader-paragraph");
-    if (node?.nodeType !== Node.TEXT_NODE || !paragraph || !content?.contains(paragraph)) return null;
+function selectSentenceAtPoint(content, x, y) {
+    const paragraph = document.elementFromPoint(x, y)?.closest(".reader-paragraph");
+    if (!paragraph || !content?.contains(paragraph)) return null;
     const text = paragraph.textContent;
-    if (!text.trim()) return null;
+    const point = offsetAtPoint(paragraph, x, y);
+    const selected = point !== null && sentenceAt(text, point);
+    if (!selected) return null;
     const range = document.createRange();
-    range.selectNodeContents(paragraph);
-    range.setEnd(node, caret.offset ?? caret.startOffset);
-    const at = Math.min(range.toString().length, text.length - 1);
-    const segment = Intl.Segmenter ? new Intl.Segmenter("zh", {granularity: "sentence"}).segment(text).containing(at) : null;
-    const start = segment?.index ?? Math.max(0, at - 35);
-    const end = Math.min(start + (segment?.segment.length ?? 70), start + 400, text.length);
+    const start = Array.from(text).slice(0, selected.start).join("").length;
+    const end = start + selected.quote.length;
     const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
     let offset = 0, part;
     while ((part = walker.nextNode())) {
@@ -117,11 +114,17 @@ function usePageInteraction(flip, showMenu, content) {
     }, [flip, selection]);
 
     const gestures = {
+        onClickCapture(event) {
+            if (!lastGesture.current || performance.now() - lastGesture.current >= 500) return;
+            event.preventDefault();
+            event.stopPropagation();
+        },
         onContextMenu(event) {
             if (touch.current || matchMedia("(pointer: coarse)").matches) event.preventDefault();
         },
         onTouchStart(event) {
             clearTimeout(timer.current);
+            lastGesture.current = 0;
             const point = event.touches[0];
             if (event.touches.length !== 1) {
                 touch.current = null;
@@ -131,7 +134,7 @@ function usePageInteraction(flip, showMenu, content) {
             touch.current = origin;
             if (!event.target.closest?.(".reader-paragraph")) return;
             timer.current = setTimeout(() => {
-                const value = sentenceAt(content.current, origin.x, origin.y);
+                const value = selectSentenceAtPoint(content.current, origin.x, origin.y);
                 if (value) {
                     origin.selected = true;
                     lastGesture.current = performance.now();
@@ -192,17 +195,13 @@ function Folio({page, total, breadth, ready, showMenu}) {
 }
 
 export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourceHeading, status,
-    viewport, columns, content, rows, settings, path, owner, focusNote, flip, showMenu, select, previous, next, cacheState, retryCache}) {
+    viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next}) {
     const {page, total, breadth, ready} = status;
     const {gestures, selection, clear} = usePageInteraction(flip, showMenu, content);
-    const cacheLabel = chapter.offline ? "离线阅读" : {downloading: "正在缓存整本书", ready: "可离线阅读"}[cacheState];
     const canGoBack = ready && (previous || page > 0);
     const canGoForward = ready && (next || page + breadth < total);
     return <div className="reading-frame">
-        <header className="reader-running-head"><span>{book.title}</span>
-            {cacheLabel && <small>{cacheLabel}</small>}
-            {!chapter.offline && cacheState === "error" && <button className="reader-cache-retry" onClick={retryCache}>重试离线缓存</button>}
-        </header>
+        <header className="reader-running-head">{book.title}</header>
         <article className="reading-paper" aria-busy={!ready}>
             <button type="button" className="reader-turn reader-turn-previous icon-button" aria-label="上一页"
                 disabled={!canGoBack} onClick={() => { clear(); flip(-1); }}><Icon name="prev" size={22}/></button>
@@ -214,8 +213,9 @@ export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourc
                         {sectionContext && <p className="chapter-context">{sectionContext}</p>}
                         {!leadWithSourceHeading && <h1>{chapter.title}</h1>}
                     </header>}
-                    <PageText chapter={chapter} toc={toc} leadWithSourceHeading={leadWithSourceHeading} notes={rows}
-                        contentRef={content} showMarks={settings.showMarks} focus={focusNote} path={path} owner={owner} viewport={viewport} ready={ready}/>
+                    <PageText chapter={chapter} toc={toc} leadWithSourceHeading={leadWithSourceHeading} notes={rows} marks={marks}
+                        contentRef={content} showMarks={settings.showMarks} cornerQuotes={settings.cornerQuotes}
+                        focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready}/>
                 </div>
             </div>
             <button type="button" className="reader-turn reader-turn-next icon-button" aria-label="下一页"

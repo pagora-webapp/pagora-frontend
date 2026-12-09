@@ -52,7 +52,7 @@ function startOfColumn(viewport, step, content, column) {
         {offset: Math.max(low, firstRun?.start ?? 0), illustration: null};
 }
 
-export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks}, notes) {
+export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks, cornerQuotes}, notes) {
     const [position, setPosition] = useState({page: 0, total: 1, breadth: 1, ready: false});
     const layout = useRef({page: 0, total: 1, breadth: 1, step: 0});
     const fontsReady = useRef(false);
@@ -109,7 +109,7 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         };
     }, [measure, viewportRef]);
 
-    useLayoutEffect(measure, [measure, size, spacing, showMarks, notes]);
+    useLayoutEffect(measure, [measure, size, spacing, showMarks, cornerQuotes, notes]);
 
     const move = useCallback(direction => {
         const {page, total, breadth, step} = layout.current;
