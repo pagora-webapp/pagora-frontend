@@ -56,10 +56,12 @@ export function Reader({bookId, params}) {
 function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset}) {
     const chapterPath = path + `chapters/${chapterNo}/`;
     const {data, error} = useResource(chapterPath);
-    const payload = useResource(chapterPath + "content/", loadChapter);
+    const contentUrl = data?.content ? new URL(data.content, location.origin + chapterPath).href : null;
+    const payload = useResource(contentUrl, loadChapter);
     if (error || payload.error) return <PageError error={error || payload.error}/>;
     if (!data || !payload.data) return <p className="boot">正在读取正文…</p>;
-    return <ReadingView path={path} initialBook={book} chapters={chapters} toc={toc} chapter={{...data, ...payload.data}}
+    const images = payload.data.images.map(image => ({...image, ...data.imageMetadata?.[image.key]}));
+    return <ReadingView path={path} initialBook={book} chapters={chapters} toc={toc} chapter={{...data, ...payload.data, images}}
         params={params} startOffset={startOffset}/>;
 }
 

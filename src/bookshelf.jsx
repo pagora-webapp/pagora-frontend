@@ -7,7 +7,9 @@ export function BookTiles({books, manage}) {
     if (!books.length) return null;
     return <div className="books-grid">{books.map(book => <article className="book-tile" key={book.id}>
         <Link href={urlFor(book.id)}>
-            <div className={`cover-stage cover-stage-${book.cover}`}><BookCover book={book}/>
+            <div className={`cover-stage cover-stage-${book.cover}${book.coverImage ? " cover-stage-custom" : ""}`}
+                style={book.coverImage ? {"--cover-color": book.coverImage.representativeColor} : undefined}>
+                <BookCover book={book}/>
                 {book.progress?.finished && <span className="read-tag">已读完</span>}</div>
             <h3>{book.title}</h3><p>{book.author}{book.format !== "sample" ? ` · ${book.format.toUpperCase()}` : ""}</p>
         </Link>

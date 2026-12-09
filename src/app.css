@@ -96,6 +96,7 @@ svg { flex: 0 0 auto; vertical-align: middle; }
 .cover-stage-blue { background: #e7edf0; }
 .cover-stage-rose { background: #f1e9e3; }
 .cover-stage-ink { background: #e6ece5; }
+.cover-stage-custom { background: color-mix(in srgb, var(--cover-color) 22%, var(--surface)); }
 .book-cover {
     display: flex; position: relative; isolation: isolate; flex-direction: column; padding: 15% 8% 10%;
     aspect-ratio: 0.69; width: clamp(84px, 10vw, 136px); height: auto; color: var(--cover-text);
