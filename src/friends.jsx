@@ -82,7 +82,7 @@ export function FriendsPage() {
                         activity.length ? activity.map(entry => <ReadingActivity key={`${entry.reader}:${entry.book.id}`}
                             entry={entry} friend={friends.get(entry.reader)}/>) :
                         <Empty icon="book" title={filter === "same" ? "暂时没有同读动态" : "暂时没有好友阅读动态"}>
-                            <p>{filter === "same" ? "把好友正在读的书加入书架，就能在这里看到同读进度。" :
+                            <p>{filter === "same" ? "开始阅读好友在读的书后，就能在这里看到同读进度。" :
                                 "好友开始阅读后，这里会显示他们读过的可见书籍。"}</p></Empty>}
                 </section>
                 <aside className="friends-settings" aria-labelledby="frienden-spaces">

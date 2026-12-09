@@ -29,7 +29,7 @@ export function Shelf({library, imported}) {
     const [filter, setFilter] = useState(imported ? 3 : 0);
     const [updates, setUpdates] = useState({});
     const {shelf, catalog} = library;
-    const choices = [["全部", shelf], ["在读", shelf.filter(book => !book.progress?.finished)],
+    const choices = [["全部", shelf], ["在读", shelf.filter(book => book.progress && !book.progress.finished)],
         ["已读完", shelf.filter(book => book.progress?.finished)], ["我的上传", catalog.filter(book => book.owned)]];
     const visible = choices[filter][1].map(book => updates[book.id] || book);
 
@@ -44,8 +44,10 @@ export function Shelf({library, imported}) {
         <div className="filters" aria-label="书架筛选">{choices.map(([label], index) =>
             <button className={`filter ${index === filter ? "selected" : ""}`} key={label}
                 aria-pressed={index === filter} onClick={() => setFilter(index)}>{label}</button>)}</div>
-        {visible.length ? <BookTiles books={visible} manage={manage}/> : <Empty icon="shelf" title={session.user ? "这里还没有书" : "登录即可使用你的书架"}>
-            <p>{session.user ? "把喜欢的书加入书架，或导入你已有的电子书。" : "在线保存阅读进度、划线和想法。"}</p>
+        {visible.length ? <BookTiles books={visible} manage={manage}/> : <Empty icon="shelf"
+            title={!session.user ? "登录即可使用你的书架" : filter === 1 ? "暂无在读书籍" : "这里还没有书"}>
+            <p>{!session.user ? "在线保存阅读进度、划线和想法。" : filter === 1
+                ? "开始阅读后，书籍会显示在这里。" : "把喜欢的书加入书架，或导入你已有的电子书。"}</p>
             {session.user ? <Link href="/" className="button">去发现书籍</Link> : <button className="button" onClick={() => askLogin()}>登录页间</button>}
         </Empty>}
     </div>;

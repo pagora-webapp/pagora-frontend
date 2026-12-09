@@ -131,8 +131,8 @@ function LibraryPage({page, imported}) {
 function Discover({library}) {
     const {startImport} = useApp();
     const hero = library.featured.find(book => book.cover === "sage") || library.featured[0];
-    const inProgress = library.shelf.find(book => book.progress && !book.progress.finished &&
-        (book.progress.chapter > 0 || book.progress.offset > 0));
+    const reading = library.shelf.filter(book => book.progress && !book.progress.finished);
+    const inProgress = reading[0];
     const selection = library.featured.filter(book => book.id !== hero?.id);
     const publicBooks = library.catalog.filter(book => book.visibility === "public");
     const {data, error} = useResource("/api/feed/");
@@ -171,9 +171,9 @@ function Discover({library}) {
         {!!publicBooks.length && <section className="book-section">
             <div className="section-head"><h2>读者公开书籍</h2></div><BookTiles books={publicBooks}/>
         </section>}
-        {!!library.shelf.length && <section className="book-section shelf-preview">
+        {!!reading.length && <section className="book-section shelf-preview">
             <div className="section-head"><h2>接着读</h2><Link className="text-link" href="/shelf/">
-                全部书籍 <Icon name="arrow" size={17}/></Link></div><BookTiles books={library.shelf.slice(0, 4)}/>
+                全部书籍 <Icon name="arrow" size={17}/></Link></div><BookTiles books={reading.slice(0, 4)}/>
         </section>}
         <footer>Pagora · 页间</footer>
     </div>;
