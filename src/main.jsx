@@ -8,6 +8,7 @@ import {Reader} from "./reader";
 import {useResource} from "./resource";
 import {Toast} from "./surfaces";
 import {AppContext, Avatar, BookCover, Empty, Icon, Link, PageError, message, useApp} from "./ui";
+import pagoraLogo from "./assets/pagora-logo.svg";
 import "@fontsource-variable/noto-serif-sc";
 import "./app.css";
 import "./reader.css";
@@ -101,8 +102,8 @@ function Header({path}) {
     }
     return <header className="topbar"><div className="top-inner">
         <Link href="/" className="brand" aria-label="页间首页">
-            <span className="brand-mark"><Icon name="brand" size={22}/></span>
-            <span className="brand-name">Pagora<span className="brand-divider"/><span>页间</span></span>
+            <img className="brand-logo" src={pagoraLogo} width="1024" height="320" alt=""/>
+            <span className="brand-name">页间</span>
         </Link>
         <nav aria-label="主导航">{navigation.map(([url, glyph, label]) =>
             <Link key={url} href={url} aria-current={path === url ? "page" : undefined}>

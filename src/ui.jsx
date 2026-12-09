@@ -5,7 +5,6 @@ export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
 const glyphs = {
-    brand: (<><path d="M12 6c-2.6-2.2-5.6-2.6-9-1.4V19c3.4-1.2 6.4-.8 9 1.4 2.6-2.2 5.6-2.6 9-1.4V4.6c-3.4-1.2-6.4-.8-9 1.4v14.4"/><path d="M7 8.5v6m10-6v6"/></>),
     explore: (<><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.2 5.4-5.4 2.2 2.2-5.4z"/></>),
     shelf: (<><path d="M3 20h18M5 18V5h4v13m3 0V5h3v13m2-12 3 11"/></>),
     feed: (<><path d="M21 11.5a8.3 8.3 0 0 1-8.7 8A9 9 0 0 1 9 19l-5 1 1.3-4.1A7.6 7.6 0 0 1 4 11.5a8.5 8.5 0 0 1 17 0Z"/><path d="M8 11.5h8"/></>),
