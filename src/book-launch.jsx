@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
 import {api, bookURL, urlFor} from "./api";
 import {loadBook, peekBook} from "./offline-books";
 import {localReadingPosition} from "./reader-progress";
@@ -17,7 +17,7 @@ function Review({review, own = false}) {
     </article>;
 }
 
-function BookReviews({path, book, write}) {
+function BookReviews({path, book, write, showReviews}) {
     const {session, toast, navigate} = useApp();
     const endpoint = path + "reviews/";
     const {data, error} = useResource(session.offline ? null : endpoint);
@@ -27,6 +27,10 @@ function BookReviews({path, book, write}) {
     const [body, setBody] = useState(null);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState("");
+    const heading = useRef(null);
+    useEffect(() => {
+        if (showReviews) heading.current?.scrollIntoView({block: "start"});
+    }, [showReviews]);
     const own = personal === undefined ? data?.own : personal;
     const cursor = more ? more.next : data?.next;
     const content = body ?? own?.body ?? "";
@@ -65,7 +69,7 @@ function BookReviews({path, book, write}) {
     }
 
     return <section className="book-reviews" aria-labelledby="book-reviews-title">
-        <header className="book-reviews-heading"><h2 id="book-reviews-title">读者书评</h2>
+        <header className="book-reviews-heading"><h2 id="book-reviews-title" ref={heading}>读者书评</h2>
             {data?.canReview && !editing && <button type="button" className="text-link" onClick={() => edit(true)}>
                 <Icon name="note" size={18}/>{own ? "编辑我的书评" : "写书评"}</button>}
         </header>
@@ -151,6 +155,6 @@ export function BookLaunch({bookId, params}) {
                 {startError && <p className="form-error" role="alert">{startError}</p>}
             </div>
         </div>
-        <BookReviews path={path} book={book} write={params.get("review") === "write"}/>
+        <BookReviews path={path} book={book} write={params.get("review") === "write"} showReviews={params.get("review") === "read"}/>
     </div>;
 }

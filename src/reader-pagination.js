@@ -143,20 +143,37 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
 
     useLayoutEffect(measure, [measure, size, spacing, showMarks, cornerQuotes, notes, fallbackFont]);
 
-    const move = useCallback(direction => {
+    const moveTo = useCallback((destination, animateTurn) => {
         const {page, total, breadth, step, geometry} = layout.current;
-        const destination = page + direction * breadth;
-        if (!step || destination < 0 || destination >= total) return null;
+        if (!step || destination === page || destination < 0 || destination >= total) return null;
         const viewport = viewportRef.current;
         const offset = startOfColumn(viewport, step, contentRef.current, destination);
-        const animate = breadth === 2 && turn.begin(viewport, direction);
+        const animate = animateTurn && breadth === 2 && turn.begin(viewport, Math.sign(destination - page));
         layout.current = {...layout.current, page: destination};
         setPosition({page: destination, total, breadth, ready: true, geometry});
         const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        viewport.scrollTo({left: destination * step, behavior: breadth === 2 || reduceMotion ? "instant" : "smooth"});
+        viewport.scrollTo({left: destination * step, behavior: !animateTurn || breadth === 2 || reduceMotion ? "instant" : "smooth"});
         if (animate) turn.finish(viewport);
         return {...offset, page: destination + 1};
     }, [viewportRef, contentRef, turn]);
 
-    return {...position, move, fontProgress};
+    const move = direction => {
+        const {page, breadth} = layout.current;
+        return moveTo(page + direction * breadth, true);
+    };
+    function pageStart() {
+        const {page, step} = layout.current;
+        return step ? startOfColumn(viewportRef.current, step, contentRef.current, page).offset : null;
+    }
+    function followSentence({offset, end}) {
+        const {page, breadth, step} = layout.current;
+        if (!step || !contentRef.current || !viewportRef.current) return null;
+        const {runs} = textRuns(contentRef.current);
+        const first = columnAt(viewportRef.current, step, runs, offset);
+        const last = columnAt(viewportRef.current, step, runs, end - 1) ?? first;
+        if (first === null || first < page + breadth && last >= page) return null;
+        return moveTo(Math.floor((last < page ? last : first) / breadth) * breadth, false);
+    }
+
+    return {...position, move, pageStart, followSentence, fontProgress};
 }

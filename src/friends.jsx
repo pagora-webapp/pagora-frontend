@@ -1,29 +1,28 @@
-import {useState} from "react";
+import {useEffect, useState} from "react";
+import {activityTime, activityTimestamp} from "./activity-time";
 import {bookURL, urlFor} from "./api";
 import {viewLink} from "./navigation";
 import {useResource} from "./resource";
 import {Avatar, BookCover, Empty, Icon, Link, message, useApp} from "./ui";
 
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-    month: "numeric", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
-    hourCycle: "h23", timeZone: "Asia/Shanghai",
-});
+const activityLabels = {started: "开始阅读", finished: "已读完", note: "提交笔记", review: "读后总结"};
 
-const activityLabels = {started: "开始阅读", finished: "读完了", note: "提交了笔记"};
-
-function ReadingActivity({entry, friend}) {
-    const {book, progress, note} = entry;
+function ReadingActivity({entry, friend, now}) {
+    const {book, progress, note, review} = entry;
     const action = activityLabels[entry.kind] || (entry.finished ? "已读完" : "正在读");
     const place = Number.isInteger(progress?.percentage) ? `已读 ${progress.percentage}%` : null;
-    const href = note ? urlFor(book.id, note.chapter, note.start, note.id) : bookURL(book.id);
-    return <article className="friend-reading">
+    const href = note ? urlFor(book.id, note.chapter, note.start, note.id) : bookURL(book.id) + (review ? "?review=read" : "");
+    const kind = entry.finished ? "finished" : entry.kind;
+    return <article className="friend-reading" data-kind={kind}>
         <div className="friend-byline"><Avatar user={friend} size="small"/>
             <span className="friend-activity-actor"><strong>{entry.own ? "我" : friend.name}</strong><span>{action}</span></span>
-            {entry.readingAt && <time dateTime={entry.readingAt}>{dateFormat.format(new Date(entry.readingAt))}</time>}</div>
+            {entry.readingAt && <time dateTime={entry.readingAt} title={activityTimestamp(entry.readingAt)}>
+                {activityTime(entry.readingAt, now)}</time>}</div>
         <Link href={href} className="friend-book">
             <BookCover book={book}/>
             <div><h2>{book.title}</h2><p className="muted">{book.author}</p>
                 {note && <p className="friend-note-preview">{note.body}</p>}
+                {review && <blockquote className="friend-summary-preview">{review.body}</blockquote>}
                 {place && <p className="friend-position"><Icon name="bookmark" size={16}/>{place}</p>}</div>
             <Icon name="arrow" size={17}/>
         </Link>
@@ -35,6 +34,11 @@ const views = [["activity", "阅读动态"], ["together", "同读"], ["people", 
 export function FriendsPage({view}) {
     const {session, openAccount, askLogin} = useApp();
     const [refresh, setRefresh] = useState(0);
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 60_000);
+        return () => clearInterval(timer);
+    }, []);
     const filter = views.some(([id]) => id === view) ? view : "activity";
     const {data, error} = useResource(session.user ? `/api/friends/?refresh=${refresh}` : null);
     const canLogin = session.frienden || session.demo;
@@ -69,7 +73,7 @@ export function FriendsPage({view}) {
                             <p className="muted">{friend.spaces.map(slug => spaceNames.get(slug) || slug).join(" · ")}</p></div></li>)}</ul> :
                         <Empty icon="users" title="暂无使用页间的好友"/> :
                         activity.length ? activity.map(entry => <ReadingActivity key={entry.id || `${entry.reader}:${entry.book.id}`}
-                            entry={entry} friend={entry.own ? session.user : friends.get(entry.reader) || {name: "页间读者"}}/>) :
+                            entry={entry} now={now} friend={entry.own ? session.user : friends.get(entry.reader) || {name: "页间读者"}}/>) :
                         <Empty icon="book" title={filter === "together" ? "暂时没有同读动态" : "暂时没有阅读动态"}>
                             {filter === "together" && <p>你和好友开始读同一本书后，这里会显示同读进度。</p>}
                             {filter === "together" && <Link className="button" href="/friends/">查看阅读动态</Link>}

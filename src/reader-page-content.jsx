@@ -71,7 +71,7 @@ function sectionsOf(text, letters, headings, toc, chapter) {
 }
 
 const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes = [], marks, showMarks, cornerQuotes, focus,
-    contentRef, path, owner, viewport, ready, measuring}) {
+    contentRef, path, owner, viewport, ready, measuring, activeSentence}) {
     const {text, headings = [], images} = chapter;
     const display = cornerQuotes ? asCornerQuotes(text) : text;
     const letters = Array.from(display);
@@ -91,7 +91,9 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
             nextImage++;
         }
         const active = ranges.filter(([from, to]) => from < end && to > start);
-        const breaks = [...new Set([start, end, ...positions.keys(), ...active.flatMap(([from, to]) =>
+        const spoken = activeSentence && activeSentence.offset < end && activeSentence.end > start ?
+            [Math.max(start, activeSentence.offset), Math.min(end, activeSentence.end)] : null;
+        const breaks = [...new Set([start, end, ...positions.keys(), ...(spoken || []), ...active.flatMap(([from, to]) =>
             [Math.max(start, from), Math.min(end, to)])])].sort((a, b) => a - b);
         const pieces = breaks.map((from, step) => {
             const to = breaks[step + 1];
@@ -116,7 +118,8 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
                             }
                         }}>{word}</mark> : word;
             }
-            return <Fragment key={from}>{positions.get(from)}{fragment}</Fragment>;
+            const highlight = spoken && !separator && to !== undefined && from >= spoken[0] && to <= spoken[1];
+            return <Fragment key={from}>{positions.get(from)}{highlight ? <span className="reading-aloud">{fragment}</span> : fragment}</Fragment>;
         });
         if (separator) return <Fragment key={index}>{pieces}</Fragment>;
         const heading = headings.find(item => item.start < end && item.end > start);

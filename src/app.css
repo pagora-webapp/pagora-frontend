@@ -169,6 +169,17 @@ footer { margin: 33px 0 0; border-top: 1px solid var(--line); padding: 18px 0; c
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
     margin-top: 7px; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere;
 }
+.friend-reading[data-kind="finished"] .friend-activity-actor > span {
+    padding: 2px 7px; border-radius: 10px; color: var(--green-hi); background: var(--soft); font-weight: 620;
+}
+.friend-reading[data-kind="review"] .friend-book {
+    padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+.friend-summary-preview {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+    margin-top: 7px; padding-inline-start: 9px; border-inline-start: 2px solid var(--border-control);
+    font: 530 14px/1.65 var(--serif); white-space: pre-line; overflow-wrap: anywhere;
+}
 .friend-position { display: flex; align-items: center; gap: 6px; color: var(--green); }
 .friends-roster, .friend-spaces { margin: 0; padding: 0; list-style: none; }
 .friends-roster p { font-size: 13px; overflow-wrap: anywhere; }

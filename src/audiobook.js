@@ -1,10 +1,12 @@
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {api, apiUrl} from "./api";
 
 const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
 export {rates};
 
 const narrator = "mimo-birch";
+// A short silent PCM clip lets touch browsers grant playback to the persistent media element.
+const silence = "data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA";
 
 const wait = (milliseconds, signal) => new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -23,7 +25,7 @@ async function requestTrack(path, position, signal) {
     const deadline = Date.now() + 240000;
     while (Date.now() < deadline) {
         const result = await api(`${path}chapters/${position.chapter}/audio/`, {
-            method: "POST", data: {at: position.offset}, signal,
+            method: "POST", data: {at: position.offset, sentence: true}, signal,
         });
         if (result.state === "ready") return result;
         if (result.state !== "preparing") break;
@@ -48,11 +50,6 @@ export function useAudiobook(path, book, userId) {
         const stored = readSettings(key).rate;
         return rates.includes(stored) ? stored : 1;
     });
-    const [resume, setResume] = useState(() => readSettings(key).position || null);
-    const [available, setAvailable] = useState(null);
-    const [availabilityError, setAvailabilityError] = useState("");
-    const [target, setTarget] = useState(null);
-    const [newTarget, setNewTarget] = useState(false);
     const [track, setTrack] = useState(null);
     const [state, setState] = useState("idle");
     const [error, setError] = useState("");
@@ -61,11 +58,9 @@ export function useAudiobook(path, book, userId) {
     const [sleep, setSleep] = useState(0);
     const audio = useRef(null);
     const request = useRef(null);
-    const availabilityRequest = useRef(null);
     const prefetch = useRef(null);
     const seeking = useRef(null);
     const playing = useRef(null);
-    const savedAt = useRef(0);
     const deadline = useRef(0);
     const requestedPosition = useRef(null);
     const playbackRate = useRef(rate);
@@ -74,38 +69,20 @@ export function useAudiobook(path, book, userId) {
     useEffect(() => {
         const saved = readSettings(key);
         setRate(rates.includes(saved.rate) ? saved.rate : 1);
-        setResume(saved.position || null);
     }, [key]);
-
-    function savePosition(force = false) {
-        const current = playing.current;
-        const media = audio.current;
-        if (!media || !current || seeking.current || (!force && Date.now() - savedAt.current < 5000)) return;
-        savedAt.current = Date.now();
-        const position = {chapter: current.chapter, offset: current.start, start: current.start,
-            time: media.currentTime, voice: narrator};
-        setResume(position);
-        try { localStorage.setItem(key, JSON.stringify({rate: playbackRate.current, position})); } catch { /* optional */ }
-    }
 
     useEffect(() => {
         const media = audio.current;
-        const save = () => savePosition(true);
-        window.addEventListener("pagehide", save);
         return () => {
-            save();
-            availabilityRequest.current?.abort();
-            availabilityRequest.current = null;
             request.current?.abort();
-            prefetch.current?.controller.abort();
+            discardPrefetch(prefetch.current);
             media?.pause();
-            window.removeEventListener("pagehide", save);
         };
     }, [key]);
 
     useEffect(() => {
         if (audio.current) audio.current.playbackRate = rate;
-        try { localStorage.setItem(key, JSON.stringify({position: readSettings(key).position, rate})); } catch { /* optional */ }
+        try { localStorage.setItem(key, JSON.stringify({rate})); } catch { /* optional */ }
     }, [rate, key]);
 
     useEffect(() => {
@@ -122,34 +99,32 @@ export function useAudiobook(path, book, userId) {
         setSleep(minutes);
     }
 
-    async function checkAvailability() {
-        if (availabilityRequest.current) return;
-        const controller = new AbortController();
-        availabilityRequest.current = controller;
-        setAvailabilityError("");
-        try {
-            const result = await api("/api/audiobook/voices/", {signal: controller.signal});
-            setAvailable(result.voices.some(option => option.id === narrator));
-        } catch (failure) {
-            if (!controller.signal.aborted) setAvailabilityError(failure.message);
-        } finally {
-            if (availabilityRequest.current === controller) availabilityRequest.current = null;
+    function discardPrefetch(warm) {
+        warm?.controller.abort();
+        if (warm?.media) {
+            warm.media.removeAttribute("src");
+            warm.media.load();
         }
     }
 
-    function open(position) {
-        setTarget(position);
-        const current = playing.current;
-        const previous = current ? {chapter: current.chapter, offset: current.start} :
-            requestedPosition.current;
-        setNewTarget(Boolean(previous && (position.chapter !== previous.chapter || position.offset !== previous.offset)));
-        if (!available) checkAvailability();
+    function warmNext(next) {
+        if (!next || prefetch.current || (deadline.current && deadline.current <= Date.now())) return;
+        const controller = new AbortController();
+        const warm = {position: next, controller, media: null};
+        prefetch.current = warm;
+        warm.promise = requestTrack(path, next, controller.signal).then(data => {
+            if (!controller.signal.aborted && prefetch.current === warm) {
+                warm.media = new Audio();
+                warm.media.preload = "auto";
+                warm.media.src = apiUrl(data.url);
+            }
+            return data;
+        }).catch(() => null);
     }
 
     function stop() {
-        savePosition(true);
         request.current?.abort();
-        prefetch.current?.controller.abort();
+        discardPrefetch(prefetch.current);
         prefetch.current = null;
         playing.current = null;
         seeking.current = null;
@@ -160,7 +135,6 @@ export function useAudiobook(path, book, userId) {
         setTrack(null);
         setTime(0);
         setDuration(0);
-        setNewTarget(false);
         requestedPosition.current = null;
         setState("idle");
         setError("");
@@ -181,27 +155,28 @@ export function useAudiobook(path, book, userId) {
         }
     }
 
-    async function start(position = target) {
+    async function start(position, unlock = false) {
         if (!position) return;
-        savePosition(true);
         request.current?.abort();
         const warm = prefetch.current;
         prefetch.current = null;
         const reuse = warm?.position.chapter === position.chapter &&
             warm.position.offset === position.offset;
-        if (!reuse) warm?.controller.abort();
+        if (!reuse) discardPrefetch(warm);
         const controller = reuse ? warm.controller : new AbortController();
         request.current = controller;
         const media = audio.current;
         requestedPosition.current = position;
-        setNewTarget(false);
         setTrack(null);
         playing.current = null;
         seeking.current = null;
         media.pause();
         media.removeAttribute("src");
         media.load();
-        setTarget(position);
+        if (unlock) {
+            media.src = silence;
+            media.play().catch(() => {});
+        }
         setState("preparing");
         setError("");
         setTime(0);
@@ -220,6 +195,7 @@ export function useAudiobook(path, book, userId) {
             media.src = apiUrl(data.url);
             media.playbackRate = playbackRate.current;
             setState("loading");
+            warmNext(data.next);
         } catch (failure) {
             if (controller.signal.aborted) return;
             setState("error");
@@ -245,20 +221,14 @@ export function useAudiobook(path, book, userId) {
         const current = playing.current;
         if (!current || seeking.current) return;
         setTime(media.currentTime);
-        savePosition();
         if (sleep && deadline.current <= Date.now()) {
             media.pause();
             chooseSleep(0);
         }
-        if (media.paused || !current.next || prefetch.current || !(media.duration - media.currentTime <= 75) ||
-            (deadline.current && Date.now() + (media.duration - media.currentTime) * 1000 / rate >= deadline.current)) return;
-        const controller = new AbortController();
-        prefetch.current = {position: current.next, controller,
-            promise: requestTrack(path, current.next, controller.signal).catch(() => null)};
     }
 
     function onEnded() {
-        savePosition(true);
+        if (!playing.current) return;
         if (deadline.current && deadline.current <= Date.now()) {
             chooseSleep(0);
             setState("paused");
@@ -273,7 +243,6 @@ export function useAudiobook(path, book, userId) {
         if (!Number.isFinite(media.duration)) return;
         media.currentTime = Math.max(0, Math.min(seconds, media.duration));
         setTime(media.currentTime);
-        savePosition(true);
     }
 
     function retry() {
@@ -290,18 +259,18 @@ export function useAudiobook(path, book, userId) {
         navigator.mediaSession.metadata = new MediaMetadata({title: book.title, artist: book.author, album: track.title});
         reportMediaAction("play", play);
         reportMediaAction("pause", () => audio.current?.pause());
-        reportMediaAction("seekbackward", event => seek(audio.current.currentTime - (event.seekOffset ?? 15)));
-        reportMediaAction("seekforward", event => seek(audio.current.currentTime + (event.seekOffset ?? 15)));
+        reportMediaAction("previoustrack", track.previous ? () => start(track.previous) : null);
+        reportMediaAction("nexttrack", track.next ? () => start(track.next) : null);
         reportMediaAction("seekto", event => seek(event.seekTime));
         return () => {
             navigator.mediaSession.metadata = null;
-            for (const action of ["play", "pause", "seekbackward", "seekforward", "seekto"]) reportMediaAction(action, null);
+            for (const action of ["play", "pause", "previoustrack", "nexttrack", "seekto"]) reportMediaAction(action, null);
         };
     }, [track, book]);
 
-    const position = track && {chapter: track.chapter, offset: track.start};
-    return {available, availabilityError, checkAvailability, target, newTarget, open, start, stop, play, retry, state, error,
-        track, position, resume, time, duration, seek, rate, setRate, sleep, chooseSleep,
+    const position = useMemo(() => track && {chapter: track.chapter, offset: track.start, end: track.end}, [track]);
+    return {start, stop, play, retry, state, error,
+        track, position, time, duration, seek, rate, setRate, sleep, chooseSleep,
         pause: () => audio.current.pause(),
         audioProps: {
             ref: audio, preload: "metadata", playsInline: true,
@@ -309,9 +278,8 @@ export function useAudiobook(path, book, userId) {
             onDurationChange: () => {
                 if (playing.current && Number.isFinite(audio.current.duration)) setDuration(audio.current.duration);
             },
-            onPlay: () => setState("playing"), onPause: () => {
+            onPlay: () => { if (playing.current) setState("playing"); }, onPause: () => {
                 if (playing.current && seeking.current === null && !audio.current.ended) setState("paused");
-                savePosition(true);
             },
             onError: () => {
                 if (playing.current) {

@@ -24,7 +24,8 @@ function preferences() {
     try {
         const stored = JSON.parse(localStorage.getItem(preferenceKey) || "{}");
         return {
-            theme: ["system", "paper", "plain", "night"].includes(stored.theme) ? stored.theme : defaults.theme,
+            theme: stored.theme === "plain" ? "paper" :
+                ["system", "paper", "night"].includes(stored.theme) ? stored.theme : defaults.theme,
             size: Math.min(28, Math.max(16, Number(stored.size) || defaults.size)),
             spacing: [1.65, 1.95, 2.25].includes(stored.spacing) ? stored.spacing : defaults.spacing,
             showMarks: stored.showMarks !== false,
@@ -77,7 +78,10 @@ function AuthenticatedReader({bookId, params, source}) {
 }
 
 function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source}) {
+    const {navigate} = useApp();
     const audiobook = useAudiobook(path, data.book, owner);
+    const [audioPanel, setAudioPanel] = useState(null);
+    const followed = useRef(null);
     const [bookUpdate, setBookUpdate] = useState(null);
     const [fallbackFont, setFallbackFont] = useState(false);
     const activateSystemFont = useCallback(() => setFallbackFont(true), []);
@@ -94,19 +98,28 @@ function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source}
     const useRequested = chapter && (!chapter.navigation || params.has("at") || params.has("note"));
     const start = data.readingStart;
     const chapterNo = useRequested ? chapter.number : start?.chapter ?? readable[0]?.number;
+    const spoken = audiobook.state === "playing" ? audiobook.position : null;
+    useEffect(() => {
+        if (!spoken) return;
+        const key = `${spoken.chapter}:${spoken.offset}`;
+        if (key === followed.current) return;
+        followed.current = key;
+        if (spoken.chapter !== chapterNo) navigate(urlFor(bookId, spoken.chapter, spoken.offset));
+    }, [spoken?.chapter, spoken?.offset, chapterNo, bookId, navigate]);
     if (chapterNo === undefined) return <PageError error={new Error("这本书还没有可读的章节。")}/>;
     const startOffset = !useRequested && chapterNo === start?.chapter ? start.offset : 0;
     return <>
         <ReadingChapter key={params.toString()} path={path} book={book} chapters={readable} toc={toc} chapterNo={chapterNo}
             data={data} params={params} startOffset={startOffset} turn={turn} audiobook={audiobook}
-            source={source} updateBook={setBookUpdate} fallbackFont={fallbackFont} activateSystemFont={activateSystemFont}/>
+            source={source} updateBook={setBookUpdate} fallbackFont={fallbackFont} activateSystemFont={activateSystemFont}
+            spoken={spoken} audioPanel={audioPanel} setAudioPanel={setAudioPanel}/>
         <audio {...audiobook.audioProps}/>
         <div ref={turnHost} aria-hidden="true"/>
     </>;
 }
 
 function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, audiobook, source, updateBook, fallbackFont,
-    activateSystemFont, data: bookData}) {
+    activateSystemFont, spoken, audioPanel, setAudioPanel, data: bookData}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const chapterPath = path + `chapters/${chapterNo}/`;
@@ -133,11 +146,12 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
     if (!data) return <p className="boot">正在读取正文…</p>;
     return <ReadingView path={path} book={book} chapters={chapters} toc={toc} chapter={data}
         params={params} startOffset={startOffset} turn={turn} audiobook={audiobook} source={source} updateBook={updateBook}
-        fallbackFont={fallbackFont} activateSystemFont={activateSystemFont}/>;
+        fallbackFont={fallbackFont} activateSystemFont={activateSystemFont} spoken={spoken} audioPanel={audioPanel}
+        setAudioPanel={setAudioPanel}/>;
 }
 
 function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn, audiobook, source, updateBook, fallbackFont,
-    activateSystemFont}) {
+    activateSystemFont, spoken, audioPanel, setAudioPanel}) {
     const {session, askLogin, openModal, navigate, toast, readerPreferences} = useApp();
     const {settings, theme, update: updateSettings} = readerPreferences;
     const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
@@ -146,7 +160,6 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const spotlight = queryNumber(params, "note", null);
     const [panel, setPanel] = useState(() => spotlight === null ? null : "notes");
     const [passage, setPassage] = useState(null);
-    const [showAudio, setShowAudio] = useState(false);
     const [savingBook, setSavingBook] = useState(false);
     const viewport = useRef(null), columns = useRef(null), content = useRef(null);
 
@@ -164,7 +177,8 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
     const initialPositionSaved = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
-    const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn, {fallbackFont, activateSystemFont});
+    const {move, pageStart, followSentence, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn,
+        {fallbackFont, activateSystemFont});
     const {page, breadth, ready} = status;
     const {folio, probe} = useBookPagination({owner: session.user?.id, path, chapters, toc, chapter: chapter.number, status, settings,
         fallbackFont, activateSystemFont});
@@ -172,6 +186,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, tracking);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
     const finalSpread = ready && chapterIndex >= 0 && !next && page + breadth >= status.total;
+    const activeSentence = spoken?.chapter === chapter.number ? spoken : null;
 
     useLayoutEffect(() => {
         window.scrollTo(0, 0);
@@ -204,15 +219,24 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         }
     }, [ready, folio.first, book, params, explicitOffset, chapters, chapter.number, originOffset, originIllustration, tracking, updateBook, save, toast]);
 
+    const goToPage = useCallback(position => {
+        if (!position) return;
+        anchor.current = {...position,
+            page: folio.first === null ? undefined : folio.first + position.page - (page + 1),
+            percentage: readingPercentage(chapters, chapter.number, position)};
+        setVisibleOffset(position.offset);
+        schedule();
+    }, [folio.first, page, chapters, chapter.number, schedule]);
+
+    useLayoutEffect(() => {
+        if (ready && activeSentence) goToPage(followSentence(activeSentence));
+    }, [ready, activeSentence?.offset, activeSentence?.end, status.geometry?.key]);
+
     const flip = useCallback(direction => {
         if (!ready || turn.busy()) return;
         const position = move(direction);
         if (position) {
-            anchor.current = {...position,
-                page: folio.first === null ? undefined : folio.first + position.page - (page + 1),
-                percentage: readingPercentage(chapters, chapter.number, position)};
-            setVisibleOffset(position.offset);
-            schedule();
+            goToPage(position);
             return;
         }
         const destination = direction > 0 ? next : previous;
@@ -221,7 +245,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
             turn.begin(viewport.current, direction);
             navigate(direction < 0 ? `${link}&end=1` : link);
         }
-    }, [ready, turn, move, schedule, next, previous, book.id, navigate, folio.first, page, chapters, chapter.number]);
+    }, [ready, turn, move, goToPage, next, previous, book.id, navigate]);
 
     const closePanel = useCallback(() => setPanel(null), []);
     const showMenu = useCallback(() => setPanel("menu"), []);
@@ -244,7 +268,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     async function selectedAction({start, end, quote}, kind) {
-        if (kind === "listen") return openAudio(start);
+        if (kind === "listen") return startAudio(start);
         if (kind === "copy") {
             try {
                 await navigator.clipboard.writeText(quote);
@@ -320,20 +344,14 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         finally { setSavingBook(false); }
     }
 
-    function openAudio(offset) {
-        if (!session.user) {
-            closePanel();
-            return askLogin();
-        }
-        if (offset !== undefined) {
-            if (chapter.offline || session.offline || !navigator.onLine) return toast("联网后可以听书");
-            if (!chapters.some(row => row.number === chapter.number) || !textLength) return toast("此页没有可朗读的正文");
-            audiobook.open({chapter: chapter.number, offset: Math.max(0, Math.min(offset, textLength - 1))});
-        } else if (!audiobook.available) {
-            audiobook.checkAvailability();
-        }
+    function startAudio(offset) {
+        if (!ready) return;
+        if (chapter.offline || session.offline || !navigator.onLine) return toast("联网后可以听书");
+        if (chapterIndex < 0 || !textLength) return toast("此页没有可朗读的正文");
+        const from = offset ?? pageStart();
+        if (from === null) return toast("此页没有可朗读的正文");
         closePanel();
-        setShowAudio(true);
+        audiobook.start({chapter: chapter.number, offset: Math.max(0, Math.min(from, textLength - 1))}, true);
     }
 
     const tools = {
@@ -348,6 +366,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     return <div className="reader" id="reader" data-theme={theme} data-font={fallbackFont ? "system" : "web"}
         style={{"--reading-size": `${settings.size}px`, "--reading-spacing": settings.spacing}}>
         <ReadingSpread book={book} chapter={chapter} toc={toc} folio={folio} probe={probe} activateSystemFont={activateSystemFont}
+            activeSentence={activeSentence}
             status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
             path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
             select={selectedAction} previous={previous} next={next} listeningActive={audiobook.state !== "idle"}
@@ -355,14 +374,17 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
                 action: () => book.progress?.finished ? navigate(bookURL(book.id) + "?review=write", {replace: true}) :
                     changeReadingState("complete")} : null}
             exitReader={exitReader} showContents={() => setPanel("toc")} showSettings={() => setPanel("settings")}
-            listening={<AudiobookDock player={audiobook} onOpen={() => openAudio(audiobook.state === "idle" ? visibleOffset : undefined)}/>}/>
+            listening={<AudiobookDock player={audiobook} onStart={() => startAudio()} onOpen={() => setAudioPanel("main")}/>}/>
         <ReaderPanels panel={panel} open={setPanel} close={closePanel} book={book} toc={toc} activePath={activePath}
             chapterCount={chapters.length} settings={settings} update={updateSettings} tools={tools}
             discussion={passage && {path, chapter: chapter.number, selection: passage, revision, refresh: refreshNotes, select: selectedAction,
                 offline: chapter.offline || session.offline}}
             notes={{path, chapter: chapter.number, rows, spotlight, refresh: refreshNotes, revision, bookmark}}/>
-        {showAudio && <AudiobookSheet player={audiobook} book={book} chapter={chapter} chapters={chapters}
-            wide={breadth === 2} close={() => setShowAudio(false)}
-            navigateTo={position => navigate(urlFor(book.id, position.chapter, position.offset))}/>}
+        {audioPanel && <AudiobookSheet player={audiobook} book={book} chapter={chapter} menu={audioPanel} setMenu={setAudioPanel}
+            wide={breadth === 2} close={() => setAudioPanel(null)}
+            navigateTo={position => {
+                if (position.chapter === chapter.number) goToPage(followSentence(position));
+                else navigate(urlFor(book.id, position.chapter, position.offset));
+            }}/>}
     </div>;
 }

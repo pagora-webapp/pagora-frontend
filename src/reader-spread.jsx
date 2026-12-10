@@ -90,11 +90,13 @@ function usePageInteraction(flip, showMenu, controls) {
         onClick(event) {
             if (lastGesture.current && performance.now() - lastGesture.current < 500) return;
             if (selection && matchMedia("(pointer: coarse)").matches) return clear();
-            if (matchMedia(twoPageQuery).matches || event.target.closest("mark, a, button") ||
+            if (selection || event.detail > 1 || event.target.closest("mark, a, button") ||
                 !window.getSelection()?.isCollapsed) return;
             const rect = event.currentTarget.getBoundingClientRect();
             const ratio = (event.clientX - rect.left) / rect.width;
-            if (ratio > .32 && ratio < .68) showMenu();
+            if (ratio <= .32) flip(-1);
+            else if (ratio >= .68) flip(1);
+            else if (!matchMedia(twoPageQuery).matches) showMenu();
         },
     };
     return gestures;
@@ -127,7 +129,7 @@ function Folio({folio, ready, showMenu, showContents, listening, listeningActive
 
 export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
-    listening, listeningActive, exitReader, showContents, showSettings, activateSystemFont}) {
+    listening, listeningActive, exitReader, showContents, showSettings, activateSystemFont, activeSentence}) {
     const {page, total, breadth, ready, fontProgress} = status;
     const selection = useReaderSelection(content, viewport);
     const gestures = usePageInteraction(flip, showMenu, selection);
@@ -154,7 +156,7 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
                 <div className="reader-scroll-extent" aria-hidden="true"/>
                 <ChapterColumns columnsRef={columns} chapter={chapter} toc={toc} notes={rows} marks={marks}
                     contentRef={content} showMarks={settings.showMarks} cornerQuotes={settings.cornerQuotes}
-                    focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready}/>
+                    focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready} activeSentence={activeSentence}/>
             </div>
             {probe}
             <button type="button" className="reader-turn reader-turn-next icon-button" aria-label="下一页"

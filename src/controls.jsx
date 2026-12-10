@@ -13,7 +13,7 @@ export function Toggle({label, description, checked, onChange, disabled = false,
     </button>;
 }
 
-export function Choices({labelledBy, options, value, onChange, disabled = false, className = ""}) {
+export function Choices({labelledBy, label, options, value, onChange, disabled = false, className = ""}) {
     const group = useRef(null);
     const selected = options.findIndex(option => option.value === value);
 
@@ -27,7 +27,7 @@ export function Choices({labelledBy, options, value, onChange, disabled = false,
         onChange(options[next].value);
     }
 
-    return <div ref={group} role="radiogroup" aria-labelledby={labelledBy} className={`control-choices ${className}`}>
+    return <div ref={group} role="radiogroup" aria-labelledby={labelledBy} aria-label={label} className={`control-choices ${className}`}>
         {options.map(({value: id, label, description}, index) => <button key={id} type="button"
             role="radio" aria-checked={index === selected} tabIndex={index === Math.max(0, selected) ? 0 : -1}
             disabled={disabled} onKeyDown={event => move(event, index)} onClick={() => onChange(id)}>
