@@ -259,7 +259,8 @@
 }
 
 .reader-paragraph[data-page-break] { break-before: column; }
-.selection-highlight { position: fixed; z-index: 20; pointer-events: none; background: #b98f2c45; border-radius: 2px; }
+.selection-highlights { position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: .27; }
+.selection-highlight { position: absolute; background: #b98f2c; border-radius: 2px; }
 .selection-handle {
     --handle-inset: 11px;
     position: fixed; z-index: 21; width: 26px; height: 28px; padding: 0; margin: 0;

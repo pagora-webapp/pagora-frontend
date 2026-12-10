@@ -37,21 +37,41 @@ function endpoint(range, edge, fallback, area) {
         {x, y: (top + bottom) / 2, bottom: Math.min(bottom, area.bottom)} : null;
 }
 
+function textRects(range) {
+    if (range.commonAncestorContainer.nodeType === Node.TEXT_NODE) return [...range.getClientRects()];
+    const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+    const fragment = document.createRange();
+    const rects = [];
+    if (range.startContainer.nodeType === Node.TEXT_NODE) walker.currentNode = range.startContainer;
+    let node = walker.currentNode.nodeType === Node.TEXT_NODE ? walker.currentNode : walker.nextNode();
+    while (node && range.comparePoint(node, 0) <= 0) {
+        if (range.intersectsNode(node)) {
+            const start = node === range.startContainer ? range.startOffset : 0;
+            const end = node === range.endContainer ? range.endOffset : node.length;
+            if (start < end) {
+                // A complete paragraph also returns its block rectangle. Measure only the selected text.
+                fragment.setStart(node, start);
+                fragment.setEnd(node, end);
+                rects.push(...fragment.getClientRects());
+            }
+        }
+        node = walker.nextNode();
+    }
+    return rects;
+}
+
 function captureRange(content, viewport, range, native) {
     if (!range || range.collapsed || !content?.contains(range.startContainer) || !content.contains(range.endContainer)) return null;
     const quote = range.toString();
     if (!quote.trim()) return null;
     const area = visibleArea(viewport);
-    const rects = [...range.getClientRects()].filter(rect => rect.height && rect.width);
+    const rects = textRects(range).filter(rect => rect.height && rect.width);
     const boxes = [];
-    const seen = new Set();
     for (const rect of rects) {
         const left = Math.max(rect.left, area.left), right = Math.min(rect.right, area.right);
         const top = Math.max(rect.top, area.top), bottom = Math.min(rect.bottom, area.bottom);
         if (right <= left || bottom <= top) continue;
-        const key = `${left}:${top}:${right}:${bottom}`;
-        if (!seen.has(key)) boxes.push({left, right, top, bottom, width: right - left, height: bottom - top});
-        seen.add(key);
+        boxes.push({left, right, top, bottom, width: right - left, height: bottom - top});
     }
     if (!boxes.length) return null;
     const prefix = document.createRange();
@@ -182,8 +202,10 @@ export function SelectionToolbar({controls, onSelect}) {
     const below = first.top < 85 && last.bottom + 80 < innerHeight;
     const box = below ? last : first;
     return <div className="reader-selection" data-dragging={dragging}>
-        {!native && boxes.map((rect, index) => <span className="selection-highlight" key={index} aria-hidden="true"
-            style={{left: rect.left, top: rect.top, width: rect.width, height: rect.height}}/>)}
+        {!native && <div className="selection-highlights" aria-hidden="true">
+            {boxes.map((rect, index) => <span className="selection-highlight" key={index}
+                style={{left: rect.left, top: rect.top, width: rect.width, height: rect.height}}/>)}
+        </div>}
         {Object.entries(handles).map(([edge, point]) => point && <button key={edge} type="button"
             className="selection-handle" data-edge={edge} aria-label={edge === "start" ? "调整选区起点" : "调整选区终点"}
             aria-keyshortcuts="ArrowLeft ArrowRight" style={{left: point.x, top: point.bottom}}
