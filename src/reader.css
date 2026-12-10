@@ -408,25 +408,20 @@
     width: 100%; min-height: 42px; color: var(--reader-ink); background: var(--reader-bg);
     border-color: var(--reader-line); padding: 7px 8px; font-size: 16px;
 }
-.listen-voices { margin-top: 12px; border-block: 1px solid var(--reader-line); }
-.listen-voices summary {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px;
-    padding-inline: 3px; color: var(--reader-green); cursor: pointer; list-style: none; font-size: 13px;
+.listen-narrator {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    margin-bottom: 12px; padding-inline: 3px; border-bottom: 1px solid var(--reader-line); font-size: 13px;
 }
-.listen-voices summary::-webkit-details-marker { display: none; }
-.listen-voices summary > span { display: inline-flex; align-items: center; gap: 6px; }
-.listen-voices[open] .listen-voice-current svg { rotate: 90deg; }
-.listen-voice-current { color: var(--reader-muted); text-align: end; }
-.listen-voices fieldset { margin: 0; padding: 0 0 8px; border: 0; }
-.listen-voices fieldset label {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 40px;
-    padding: 4px 8px; color: var(--reader-ink); font-size: 13px; cursor: pointer;
+.listen-narrator small { margin-inline-start: 5px; color: var(--reader-muted); font-size: 11px; }
+.listen-preview {
+    display: inline-flex; gap: 5px; align-items: center; justify-content: center;
+    min-width: 59px; min-height: 44px; padding-inline: 7px; border-radius: 6px;
+    color: var(--reader-green); font-size: 12px; white-space: nowrap;
 }
-.listen-voices fieldset label:is(:hover, :focus-within) { background: var(--reader-soft); }
-.listen-voices input { accent-color: var(--reader-green); }
-.listen-voices small, .listen-provider { color: var(--reader-muted); font-size: 11px; }
-.listen-provider { margin: 8px 0 0; line-height: 1.5; }
-.reader-paragraph[data-listening] { background: color-mix(in srgb, var(--reader-soft) 65%, transparent); }
+.listen-preview:not(:disabled):is(:hover, :focus-visible, [aria-pressed="true"]) { background: var(--reader-soft); }
+.listen-preview:disabled { opacity: .5; }
+.listen-preview .listen-spinner { width: 13px; height: 13px; }
+.listen-preview-error { margin: 0 3px 9px; color: var(--reader-muted); font-size: 12px; }
 
 @media (max-width: 760px), (pointer: coarse) {
     .reading-frame[data-listening="true"] { --listen-space: 55px; }

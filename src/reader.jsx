@@ -149,16 +149,6 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const sourceTitle = leading?.start === 0 ? Array.from(chapter.text).slice(0, leading.end).join("").trim() : "";
     const sectionContext = parent.title && parent.title !== sourceTitle && parent.title !== chapter.title ? parent.title : "";
 
-    const listeningOffset = audiobook.track?.hasTiming && audiobook.position?.chapter === chapter.number ?
-        audiobook.position.offset : null;
-
-    useLayoutEffect(() => {
-        if (listeningOffset === null) return;
-        const paragraph = [...(content.current?.querySelectorAll(".reader-paragraph") ?? [])]
-            .findLast(item => Number(item.dataset.offset) <= listeningOffset);
-        if (paragraph) paragraph.dataset.listening = "";
-        return () => { if (paragraph) delete paragraph.dataset.listening; };
-    }, [listeningOffset, chapter, annotations, settings.cornerQuotes]);
 
     useLayoutEffect(() => {
         window.scrollTo(0, 0);
@@ -225,7 +215,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     async function selectedAction({start, end, quote}, kind) {
-        if (kind === "listen") return openAudio(start, "selection");
+        if (kind === "listen") return openAudio(start);
         if (kind === "copy") {
             try {
                 await navigator.clipboard.writeText(quote);
@@ -268,7 +258,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         openModal("分享书籍", <ShareBookForm book={book}/>);
     }
 
-    function openAudio(offset, from = "page") {
+    function openAudio(offset) {
         if (!session.user) {
             closePanel();
             return askLogin();
@@ -276,9 +266,9 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         if (offset !== undefined) {
             if (chapter.offline || session.offline || !navigator.onLine) return toast("联网后可以听书");
             if (!chapters.some(row => row.number === chapter.number) || !textLength) return toast("此页没有可朗读的正文");
-            audiobook.open({chapter: chapter.number, offset: Math.max(0, Math.min(offset, textLength - 1)), from});
-        } else if (!audiobook.catalog) {
-            audiobook.loadVoices();
+            audiobook.open({chapter: chapter.number, offset: Math.max(0, Math.min(offset, textLength - 1))});
+        } else if (!audiobook.available) {
+            audiobook.checkAvailability();
         }
         closePanel();
         setShowAudio(true);

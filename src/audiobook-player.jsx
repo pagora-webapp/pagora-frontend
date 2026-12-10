@@ -1,6 +1,8 @@
+import {useEffect, useRef, useState} from "react";
 import {rates} from "./audiobook";
 import {BottomSheet, Drawer} from "./surfaces";
 import {Icon} from "./ui";
+import birchPreview from "./assets/mimo-birch.mp3";
 
 function clock(seconds) {
     const whole = Math.max(0, Math.floor(seconds || 0));
@@ -8,7 +10,6 @@ function clock(seconds) {
 }
 
 const busy = state => state === "preparing" || state === "loading";
-const providers = {volcengine: "火山引擎 · 豆包", mimo: "小米 MiMo", tencent: "腾讯云", fish: "Fish Audio"};
 
 function playback(player) {
     const {state, track} = player;
@@ -60,30 +61,55 @@ export function AudiobookDock({player, onOpen}) {
     </div>;
 }
 
-function VoiceSettings({player}) {
-    const voices = player.catalog.voices;
-    const selected = voices.find(option => option.id === player.voice);
-    return <details className="listen-voices">
-        <summary><span><Icon name="headphones" size={17}/> 朗读音色</span>
-            <span className="listen-voice-current">{selected?.label}<Icon name="next" size={15}/></span>
-        </summary>
-        <fieldset>
-            <legend className="reader-page-announcement">选择朗读音色</legend>
-            {voices.map(option => <label key={option.id}>
-                <input type="radio" name="audiobook-voice" checked={player.voice === option.id}
-                    onChange={() => player.selectVoice(option.id)}/>
-                <span>{option.label}</span><small>{providers[option.provider]}</small>
-            </label>)}
-        </fieldset>
-    </details>;
+function NarratorPreview({player}) {
+    const audio = useRef(null);
+    const [status, setStatus] = useState("idle");
+    const active = status === "playing" || status === "loading";
+    useEffect(() => {
+        const media = audio.current;
+        return () => media.pause();
+    }, []);
+    useEffect(() => {
+        if (player.state === "playing" || busy(player.state)) audio.current.pause();
+    }, [player.state]);
+
+    function togglePreview() {
+        const media = audio.current;
+        if (active) {
+            media.pause();
+            setStatus("idle");
+            return;
+        }
+        if (player.state === "playing") player.pause();
+        if (status === "error") media.load();
+        if (media.currentTime > 0) media.currentTime = 0;
+        setStatus("loading");
+        media.play().catch(error => {
+            if (error.name !== "AbortError") setStatus("error");
+        });
+    }
+
+    return <>
+        <div className="listen-narrator">
+            <span>白桦 <small>小米 MiMo</small></span>
+            <button type="button" className="listen-preview" aria-pressed={active}
+                aria-label={active ? "停止试听白桦" : "试听白桦"} aria-busy={status === "loading"}
+                disabled={busy(player.state)} onClick={togglePreview}>
+                {status === "loading" ? <span className="listen-spinner" aria-hidden="true"/> :
+                    <Icon name={active ? "pause" : "play"} size={13}/>}
+                {active ? "停止" : "试听"}
+            </button>
+        </div>
+        <audio ref={audio} src={birchPreview} preload="none" playsInline
+            onPlaying={() => setStatus("playing")} onPause={() => setStatus(current => current === "error" ? current : "idle")}
+            onEnded={() => setStatus("idle")} onError={() => setStatus("error")}/>
+        {status === "error" && <p className="listen-preview-error" role="status">样音暂时无法播放，请重试。</p>}
+    </>;
 }
 
 export function AudiobookSheet({player, book, chapter, chapters, wide, close, navigateTo}) {
-    const {catalog, catalogError, state, track, time, duration, voice, resume, error, target, position} = player;
+    const {available, availabilityError, state, track, time, duration, resume, error, position} = player;
     const hasTrack = Boolean(track && duration);
-    const selectedVoice = catalog?.voices.find(option => option.id === voice);
-    const startLabel = source => selectedVoice?.provider === "mimo" ? "从所在片段开头播放" :
-        source?.from === "selection" ? "从选中文字开始" : "从当前页开始";
     const title = track?.title || chapter.title || book.title;
     const resumeTitle = resume && chapters.find(item => item.number === resume.chapter)?.title;
     const Surface = wide ? Drawer : BottomSheet;
@@ -99,11 +125,12 @@ export function AudiobookSheet({player, book, chapter, chapters, wide, close, na
                 {book.title !== title && <p>{book.title}</p>}
                 <h3>{title}</h3>
             </header>
-            {catalogError && <div className="listen-message" role="alert"><p>{catalogError}</p>
-                <button type="button" className="text-link" onClick={player.loadVoices}>重试</button></div>}
-            {!catalog && !catalogError && <p className="listen-message" role="status">正在加载音色…</p>}
-            {catalog && !catalog.available && <p className="listen-message" role="status">云端朗读暂未启用。</p>}
-            {catalog?.available && <>
+            <NarratorPreview player={player}/>
+            {availabilityError && <div className="listen-message" role="alert"><p>{availabilityError}</p>
+                <button type="button" className="text-link" onClick={player.checkAvailability}>重试</button></div>}
+            {available === null && !availabilityError && <p className="listen-message" role="status">正在连接听书服务…</p>}
+            {available === false && !availabilityError && <p className="listen-message" role="status">正文朗读暂未启用。</p>}
+            {available && <>
                 <div className="listen-timeline">
                     <input type="range" aria-label="本段播放位置" min={0} max={duration || 1} step="any"
                         value={hasTrack ? Math.min(time, duration) : 0} disabled={!hasTrack}
@@ -118,17 +145,17 @@ export function AudiobookSheet({player, book, chapter, chapters, wide, close, na
                         onClick={() => player.seek(time + 15)}><Icon name="forward" size={23}/><span aria-hidden="true">15</span></button>
                 </div>
                 <p className="listen-status" role={error ? "alert" : "status"}>{error || statusText(player) ||
-                    (state === "idle" ? startLabel(target) : "正在朗读")}</p>
+                    (state === "idle" ? "从所在片段开头播放" : "正在朗读")}</p>
                 {(resume && state === "idle" || player.newTarget && state !== "idle" || position) &&
                     <div className="listen-jumps">
                         {resume && state === "idle" && <button type="button" onClick={() => player.start(resume)}>
                             <Icon name="replay" size={17}/><span>继续上次收听{resumeTitle && <small>{resumeTitle}</small>}</span><Icon name="next" size={16}/>
                         </button>}
                         {player.newTarget && state !== "idle" && <button type="button" onClick={() => player.start(target)}>
-                            <Icon name="play" size={17}/><span>{startLabel(target)}</span><Icon name="next" size={16}/>
+                            <Icon name="play" size={17}/><span>播放当前片段</span><Icon name="next" size={16}/>
                         </button>}
                         {position && <button type="button" onClick={returnToText}>
-                            <Icon name="book" size={17}/><span>{track.hasTiming ? "定位到朗读位置" : "定位到当前片段"}</span><Icon name="next" size={16}/>
+                            <Icon name="book" size={17}/><span>回到当前片段</span><Icon name="next" size={16}/>
                         </button>}
                     </div>}
                 <div className="listen-settings">
@@ -140,8 +167,6 @@ export function AudiobookSheet({player, book, chapter, chapters, wide, close, na
                         {[15, 30, 45, 60].map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟</option>)}
                     </select></label>
                 </div>
-                <VoiceSettings player={player}/>
-                {selectedVoice && <p className="listen-provider">朗读音频由 {providers[selectedVoice.provider]} 根据正文片段生成。</p>}
             </>}
         </div>
     </Surface>;
