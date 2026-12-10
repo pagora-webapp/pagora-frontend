@@ -4,7 +4,7 @@ import {api} from "./api";
 import {BookLaunch} from "./book-launch";
 import {Shelf} from "./bookshelf";
 import {Discover} from "./discover";
-import {UpdateNotice, useInstallation} from "./install";
+import {InstallPrompt, UpdateNotice, useInstallation} from "./install";
 import {installMobileInteractions} from "./mobile-interactions";
 import {AuthDialog, ModalHost} from "./overlays";
 import {AccountDrawer} from "./account";
@@ -51,6 +51,9 @@ function App() {
         setAccount(section || "main");
     }, []);
     const closeAccount = useCallback(() => setAccount(null), []);
+    async function installApp() {
+        if (!await installation.prompt()) openAccount("install");
+    }
     const closeModal = useCallback(() => setModal(null), []);
     const openModal = useCallback((title, content) => {
         setAccount(null);
@@ -124,7 +127,7 @@ function App() {
         if (section !== "read" && section !== "books") document.title = "Pagora · 页间";
     }, [section]);
     return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast,
-        installation, appearance, readerPreferences, openAccount, closeAccount}}>
+        installation, installApp, appearance, readerPreferences, openAccount, closeAccount}}>
         <a className="skip" href="#app">进入主要内容</a>
         {session && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
         <main id="app" tabIndex={-1} className={section !== "read" && session ? "library-app" : undefined}
@@ -145,6 +148,8 @@ function App() {
         {session && <AccountDrawer section={account}/>}
         {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}:${creditId}`} type={shareType}
             id={shareId} creditId={creditId} close={() => navigate("/", {replace: true})}/>}
+        <InstallPrompt visible={installation.visible && session && !session.offline && !section &&
+            !account && !modal && shareId === null} install={installApp}/>
         <ModalHost modal={modal} close={closeModal}/>
         <Toast message={notice}/>
         <UpdateNotice/>

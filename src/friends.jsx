@@ -1,22 +1,29 @@
 import {useState} from "react";
-import {bookURL} from "./api";
+import {bookURL, urlFor} from "./api";
 import {viewLink} from "./navigation";
 import {useResource} from "./resource";
 import {Avatar, BookCover, Empty, Icon, Link, message, useApp} from "./ui";
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-    month: "long", day: "numeric", year: "numeric", timeZone: "Asia/Shanghai",
+    month: "numeric", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23", timeZone: "Asia/Shanghai",
 });
 
+const activityLabels = {started: "开始阅读", finished: "读完了", note: "提交了笔记"};
+
 function ReadingActivity({entry, friend}) {
-    const {book, progress} = entry;
+    const {book, progress, note} = entry;
+    const action = activityLabels[entry.kind] || (entry.finished ? "已读完" : "正在读");
     const place = Number.isInteger(progress?.percentage) ? `已读 ${progress.percentage}%` : null;
+    const href = note ? urlFor(book.id, note.chapter, note.start, note.id) : bookURL(book.id);
     return <article className="friend-reading">
-        <div className="friend-byline"><Avatar user={friend} size="small"/><strong>{friend.name}</strong>
+        <div className="friend-byline"><Avatar user={friend} size="small"/>
+            <span className="friend-activity-actor"><strong>{entry.own ? "我" : friend.name}</strong><span>{action}</span></span>
             {entry.readingAt && <time dateTime={entry.readingAt}>{dateFormat.format(new Date(entry.readingAt))}</time>}</div>
-        <Link href={bookURL(book.id)} className="friend-book">
+        <Link href={href} className="friend-book">
             <BookCover book={book}/>
             <div><h2>{book.title}</h2><p className="muted">{book.author}</p>
+                {note && <p className="friend-note-preview">{note.body}</p>}
                 {place && <p className="friend-position"><Icon name="bookmark" size={16}/>{place}</p>}</div>
             <Icon name="arrow" size={17}/>
         </Link>
@@ -34,7 +41,7 @@ export function FriendsPage({view}) {
     const hasConnections = data?.spaces.some(space => space.status === "connected");
     const needsAttention = data?.available && data.spaces.some(space => space.status !== "connected");
     const spaceNames = new Map(data?.spaces.map(space => [space.space, space.name || space.space]));
-    const activity = data?.activity.filter(item => filter !== "together" || item.sameBook);
+    const activity = data?.activity.filter(item => filter !== "together" || !item.own && item.sameBook);
     const friends = new Map(data?.friends.map(friend => [friend.id, friend]));
     const people = data?.friends ?? [];
     return <div className="page collection-page friends-page">
@@ -53,7 +60,7 @@ export function FriendsPage({view}) {
                     <button className="text-link" onClick={() => openAccount("frienden")}>管理连接 <Icon name="next" size={15}/></button>
                 </p>}
                 <section aria-label={views.find(([id]) => id === filter)[1]}>
-                    {data.available && !hasConnections && !data.activity.length && !people.length ?
+                    {filter !== "activity" && data.available && !hasConnections && !people.length ?
                         <Empty icon="users" title="连接 Frienden 空间后即可查看好友">
                             <button className="button primary" onClick={() => openAccount("frienden")}>前往好友与空间</button>
                         </Empty> :
@@ -61,11 +68,12 @@ export function FriendsPage({view}) {
                         <li key={friend.id}><Avatar user={friend}/><div><strong>{friend.name}</strong>
                             <p className="muted">{friend.spaces.map(slug => spaceNames.get(slug) || slug).join(" · ")}</p></div></li>)}</ul> :
                         <Empty icon="users" title="暂无使用页间的好友"/> :
-                        activity.length ? activity.map(entry => <ReadingActivity key={`${entry.reader}:${entry.book.id}`}
-                            entry={entry} friend={friends.get(entry.reader) || {name: "页间读者"}}/>) :
-                        <Empty icon="book" title={filter === "together" ? "暂时没有同读动态" : "暂时没有好友阅读动态"}>
+                        activity.length ? activity.map(entry => <ReadingActivity key={entry.id || `${entry.reader}:${entry.book.id}`}
+                            entry={entry} friend={entry.own ? session.user : friends.get(entry.reader) || {name: "页间读者"}}/>) :
+                        <Empty icon="book" title={filter === "together" ? "暂时没有同读动态" : "暂时没有阅读动态"}>
                             {filter === "together" && <p>你和好友开始读同一本书后，这里会显示同读进度。</p>}
                             {filter === "together" && <Link className="button" href="/friends/">查看阅读动态</Link>}
+                            {filter === "activity" && <Link className="button" href="/">发现书籍</Link>}
                         </Empty>}
                 </section>
             </>}

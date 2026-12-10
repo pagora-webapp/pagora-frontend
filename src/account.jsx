@@ -126,7 +126,7 @@ function AppearanceSettings() {
 }
 
 export function AccountDrawer({section}) {
-    const {session, setSession, navigate, toast, installation, closeAccount, openAccount} = useApp();
+    const {session, setSession, navigate, toast, installation, installApp, closeAccount, openAccount} = useApp();
     const [busy, setBusy] = useState(false);
 
     async function signOut() {
@@ -146,9 +146,6 @@ export function AccountDrawer({section}) {
     const restricted = section === "frienden" && (!session.frienden || !session.user || session.user.demo) ||
         section === "import" && (!session.user || session.offline);
     const active = restricted ? "main" : section;
-    async function install() {
-        if (!await installation.prompt()) openAccount("install");
-    }
 
     const back = active && active !== "main" && <button type="button" className="icon-button" aria-label="返回账户"
         onClick={() => openAccount()}><Icon name="back"/></button>;
@@ -170,7 +167,7 @@ export function AccountDrawer({section}) {
                     </div>
                 </> : <AuthDialog afterLogin={() => openAccount()}/>}
                 <AppearanceSettings/>
-                {installation.visible && <button type="button" className="text-link account-install" onClick={install}>
+                {installation.visible && <button type="button" className="text-link account-install" onClick={installApp}>
                     <Icon name="download" size={17}/> 安装页间</button>}
                 {session.user && <button className="text-link account-signout" onClick={signOut} disabled={busy || session.offline}>退出登录</button>}
             </div>}

@@ -2,6 +2,13 @@ import {useEffect, useRef, useState} from "react";
 import {Icon} from "./ui";
 
 const enabled = import.meta.env.MODE === "pages";
+const dismissKey = "pagora-install-dismissed-until";
+const week = 7 * 24 * 60 * 60 * 1000;
+
+function mobileDevice() {
+    return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+        || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
 
 function isStandalone() {
     return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -47,6 +54,31 @@ export function useInstallation() {
     }
 
     return {visible: enabled && !installed, prompt};
+}
+
+export function InstallPrompt({visible, install}) {
+    const [dismissed, setDismissed] = useState(() => {
+        try { return Number(localStorage.getItem(dismissKey)) > Date.now(); }
+        catch { return false; }
+    });
+
+    function dismiss() {
+        setDismissed(true);
+        try { localStorage.setItem(dismissKey, String(Date.now() + week)); }
+        catch { /* This visit still remembers the dismissal. */ }
+    }
+
+    if (!visible || dismissed) return null;
+    return <aside className="install-prompt" aria-label="安装页间提示">
+        <div>
+            <strong>把页间添加到{mobileDevice() ? "主屏幕" : "桌面"}</strong>
+            <p>独立窗口打开，随时接着读。</p>
+        </div>
+        <button type="button" className="button install-prompt-action" onClick={install}>安装</button>
+        <button type="button" className="icon-button" aria-label="关闭安装提示" onClick={dismiss}>
+            <Icon name="close" size={17}/>
+        </button>
+    </aside>;
 }
 
 export function UpdateNotice() {

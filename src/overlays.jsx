@@ -8,11 +8,12 @@ export function ModalHost({modal, close}) {
     return <Modal title={modal?.title} open={Boolean(modal)} close={close}>{modal?.content}</Modal>;
 }
 
-export function AuthDialog({afterLogin, next}) {
+export function AuthDialog({afterLogin, next, reading = false}) {
     const {session, setSession, closeModal, toast} = useApp();
     const [busy, setBusy] = useState(false);
     const loginURL = new URL(apiUrl("/auth/frienden/"));
     loginURL.searchParams.set("next", next || location.pathname + location.search);
+    const loginCopy = reading ? "使用 Frienden 登录后即可继续阅读。" : "使用 Frienden 同步书架、进度和笔记。";
     async function demo() {
         setBusy(true);
         try {
@@ -26,7 +27,7 @@ export function AuthDialog({afterLogin, next}) {
     }
     return <>
         <p className="muted">{session.offline ? "联网后可以登录。" :
-            session.frienden ? "使用 Frienden 同步书架、进度和笔记。" :
+            session.frienden ? loginCopy :
                 session.demo ? "在这台设备上体验页间。" : "登录服务暂时不可用。"}</p>
         <div className="dialog-actions">
             {session.frienden && !session.offline && <a className="button primary" href={loginURL.href}>

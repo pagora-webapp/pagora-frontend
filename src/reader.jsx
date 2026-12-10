@@ -3,7 +3,7 @@ import {api, bookURL, urlFor} from "./api";
 import {useAudiobook} from "./audiobook";
 import {AudiobookDock, AudiobookSheet} from "./audiobook-player";
 import {useBookPagination} from "./book-pagination";
-import {NoteEditor} from "./overlays";
+import {AuthDialog, NoteEditor} from "./overlays";
 import {BookSearch} from "./reader-book-actions";
 import {cacheBook, loadBook, openChapter, peekBook, peekChapter, updateChapterNotes} from "./offline-books";
 import {useReadingPages} from "./reader-pagination";
@@ -14,6 +14,7 @@ import {locateEntry} from "./reader-toc";
 import {useSpreadTurn} from "./reader-turn";
 import {useResource} from "./resource";
 import {ShareBookForm, ShareExcerptForm} from "./sharing";
+import {Modal} from "./surfaces";
 import {PageError, message, useApp} from "./ui";
 
 const preferenceKey = "pagora-reader-settings";
@@ -47,7 +48,22 @@ function queryNumber(params, name, fallback) {
     return value !== null && /^\d{1,10}$/.test(value) ? Number(value) : fallback;
 }
 
-export function Reader({bookId, params, source}) {
+function leaveReader(navigate, source, bookId) {
+    if (source?.back) history.back();
+    else navigate(source?.path || bookURL(bookId), {replace: true});
+}
+
+export function Reader(props) {
+    const {session, navigate} = useApp();
+    if (!session.user) {
+        return <Modal title="登录后阅读" close={() => leaveReader(navigate, props.source, props.bookId)}>
+            <AuthDialog reading/>
+        </Modal>;
+    }
+    return <AuthenticatedReader {...props}/>;
+}
+
+function AuthenticatedReader({bookId, params, source}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const path = `/api/books/${bookId}/`;
@@ -152,7 +168,8 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const {page, breadth, ready} = status;
     const {folio, probe} = useBookPagination({owner: session.user?.id, path, chapters, toc, chapter: chapter.number, status, settings,
         fallbackFont, activateSystemFont});
-    const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, book.saved);
+    const tracking = book.saved || !book.progress;
+    const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, tracking);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
     const finalSpread = ready && chapterIndex >= 0 && !next && page + breadth >= status.total;
 
@@ -175,15 +192,17 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     useEffect(() => {
         if (!ready) return;
         anchor.current.page = folio.first ?? undefined;
-        if (!book.saved || initialPositionSaved.current) return;
+        if (!tracking || initialPositionSaved.current) return;
         initialPositionSaved.current = true;
         anchor.current.percentage = readingPercentage(chapters, chapter.number, anchor.current);
         const progress = book.progress;
-        if (book.saved && !explicitOffset && (!progress?.readingAt || (params.has("c") &&
+        if (!progress || !explicitOffset && (!progress.readingAt || (params.has("c") &&
             (progress.chapter !== chapter.number || progress.offset !== originOffset || progress.illustration !== originIllustration)))) {
-            save().catch(error => toast(message(error)));
+            save().then(() => {
+                if (!book.saved) updateBook({...book, saved: true});
+            }).catch(error => toast(message(error)));
         }
-    }, [ready, folio.first, book, params, explicitOffset, chapters, chapter.number, originOffset, originIllustration, save, toast]);
+    }, [ready, folio.first, book, params, explicitOffset, chapters, chapter.number, originOffset, originIllustration, tracking, updateBook, save, toast]);
 
     const flip = useCallback(direction => {
         if (!ready || turn.busy()) return;
@@ -269,8 +288,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     function exitReader() {
-        if (source?.back) history.back();
-        else navigate(source?.path || bookURL(book.id), {replace: true});
+        leaveReader(navigate, source, book.id);
     }
 
     async function changeReadingState(action) {
