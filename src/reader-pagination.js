@@ -1,4 +1,5 @@
 import {useCallback, useLayoutEffect, useRef, useState} from "react";
+import {waitForReadingFonts} from "./reader-fonts.js";
 
 function textRuns(content) {
     const runs = [];
@@ -70,8 +71,10 @@ function startOfColumn(viewport, step, content, column) {
         {offset: Math.max(low, firstRun?.start ?? 0), illustration: null};
 }
 
-export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks, cornerQuotes}, notes, turn) {
+export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {size, spacing, showMarks, cornerQuotes}, notes, turn,
+    {fallbackFont, activateSystemFont}) {
     const [position, setPosition] = useState({page: 0, total: 1, breadth: 1, ready: false});
+    const [fontProgress, setFontProgress] = useState(null);
     const layout = useRef({page: 0, total: 1, breadth: 1, step: 0});
     const fontsReady = useRef(false);
     const measure = useCallback(() => {
@@ -104,31 +107,32 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
     }, [viewportRef, columnsRef, contentRef, anchor]);
 
     useLayoutEffect(() => {
-        let frame, active = true;
+        let frame;
         const schedule = () => {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(measure);
         };
         const observer = new ResizeObserver(schedule);
         observer.observe(viewportRef.current);
-        document.fonts?.addEventListener("loadingdone", schedule);
         const initial = () => {
-            if (active) {
-                fontsReady.current = true;
-                schedule();
-            }
+            fontsReady.current = true;
+            schedule();
         };
-        if (document.fonts) document.fonts.ready.then(initial);
-        else initial();
+        let stopWaiting;
+        if (fallbackFont) initial();
+        else {
+            document.fonts?.addEventListener("loadingdone", schedule);
+            stopWaiting = waitForReadingFonts(columnsRef.current, initial, activateSystemFont, setFontProgress);
+        }
         return () => {
-            active = false;
-            observer.disconnect();
+            stopWaiting?.();
             document.fonts?.removeEventListener("loadingdone", schedule);
+            observer.disconnect();
             cancelAnimationFrame(frame);
         };
-    }, [measure, viewportRef]);
+    }, [measure, viewportRef, columnsRef, fallbackFont, activateSystemFont]);
 
-    useLayoutEffect(measure, [measure, size, spacing, showMarks, cornerQuotes, notes]);
+    useLayoutEffect(measure, [measure, size, spacing, showMarks, cornerQuotes, notes, fallbackFont]);
 
     const move = useCallback(direction => {
         const {page, total, breadth, step} = layout.current;
@@ -145,5 +149,5 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         return {...offset, page: destination + 1};
     }, [viewportRef, contentRef, turn]);
 
-    return {...position, move};
+    return {...position, move, fontProgress};
 }

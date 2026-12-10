@@ -18,7 +18,7 @@ import {canUseOffline, libraryPath, loadLibrary, rememberSession, restoreOffline
 import {Toast} from "./surfaces";
 import {AppContext, Avatar, Icon, Link, PageError, useApp} from "./ui";
 import pagoraLogo from "./assets/pagora-logo.svg";
-import "@fontsource-variable/noto-serif-sc";
+import "virtual:pagora-fonts.css";
 import "./app.css";
 import "./reader.css";
 

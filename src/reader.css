@@ -5,6 +5,7 @@
 :root[data-reading-theme] body { background-color: var(--reader-surface); }
 
 .reader {
+    --reader-serif: var(--serif);
     --reader-bg: #f3f1e7;
     --reader-ink: #342f28;
     --reader-line: #e4ddcc;
@@ -15,6 +16,9 @@
     min-height: 100dvh;
     background: var(--reader-surface);
     color: var(--reader-ink);
+}
+.reader[data-font="system"] {
+    --reader-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", "SimSun", Georgia, serif;
 }
 .reader[data-theme="plain"] { --reader-bg: #f1f2ed; --reader-line: #e4e8e0; }
 .reader[data-theme="night"] {
@@ -36,7 +40,7 @@
 .toc-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 .toc-list .toc-list .toc-item .toc-spacer { flex-basis: 0; }
 
-.chapter-text { font: 420 var(--reading-size, 19px)/var(--reading-spacing, 1.95) var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.chapter-text { font: 420 var(--reading-size, 19px)/var(--reading-spacing, 1.95) var(--reader-serif); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .reader-paragraph { margin: 0 0 .75em; widows: 2; orphans: 2; }
 .reader-paragraph:not(.reader-source-heading) { text-align: justify; text-align-last: start; text-justify: inter-character; }
 .reader-paragraph:last-child { margin-bottom: 0; }
@@ -102,11 +106,17 @@
 .reader-page-columns { width: 100%; height: 100%; column-count: 1; column-gap: 0; column-fill: auto; }
 .reader-scroll-extent { position: absolute; top: 0; left: 0; width: var(--reading-extent, 100%); height: 1px; pointer-events: none; }
 .reader-page-viewport[data-ready="false"] .reader-page-columns { opacity: 0; pointer-events: none; }
-.reader-page-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--reader-muted); }
+.reader-page-loading { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: var(--reader-muted); }
+.reader-font-status { display: grid; gap: 9px; width: min(246px, calc(100% - 20px)); font-size: 14px; }
+.reader-font-status p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 8px; }
+.reader-font-status p > span { font-variant-numeric: tabular-nums; }
+.reader-font-progress { overflow: hidden; height: 4px; border-radius: 4px; background: var(--reader-line); }
+.reader-font-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--reader-green); }
+.reader-font-status .text-link { justify-self: end; min-height: 40px; color: var(--reader-green); font-size: 13px; }
 .reader-page-columns > header { margin-bottom: 26px; break-inside: avoid; break-after: avoid-column; }
 .reader-page-columns > .chapter-header-compact { margin-bottom: 8px; }
-.chapter-context { margin-bottom: 6px; font: 550 13px/1.5 var(--serif); color: var(--reader-green); }
-.reader-page-columns h1 { font: 720 clamp(28px, 4vw, 40px)/1.28 var(--serif); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.chapter-context { margin-bottom: 6px; font: 550 13px/1.5 var(--reader-serif); color: var(--reader-green); }
+.reader-page-columns h1 { font: 720 clamp(28px, 4vw, 40px)/1.28 var(--reader-serif); letter-spacing: -.035em; overflow-wrap: anywhere; }
 
 .reader-folio {
     position: relative;

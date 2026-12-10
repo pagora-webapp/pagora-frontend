@@ -62,6 +62,8 @@ export function Reader({bookId, params, source}) {
 function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source}) {
     const audiobook = useAudiobook(path, data.book, owner);
     const [bookUpdate, setBookUpdate] = useState(null);
+    const [fallbackFont, setFallbackFont] = useState(false);
+    const activateSystemFont = useCallback(() => setFallbackFont(true), []);
     const {chapters} = data;
     const currentBook = bookUpdate || data.book;
     const book = useMemo(() => ({...currentBook, progress: localReadingPosition(owner, bookId, currentBook.progress)}),
@@ -80,13 +82,14 @@ function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source}
     return <>
         <ReadingChapter key={params.toString()} path={path} book={book} chapters={readable} toc={toc} chapterNo={chapterNo}
             data={data} params={params} startOffset={startOffset} turn={turn} audiobook={audiobook}
-            source={source} updateBook={setBookUpdate}/>
+            source={source} updateBook={setBookUpdate} fallbackFont={fallbackFont} activateSystemFont={activateSystemFont}/>
         <audio {...audiobook.audioProps}/>
         <div ref={turnHost} aria-hidden="true"/>
     </>;
 }
 
-function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, audiobook, source, updateBook, data: bookData}) {
+function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, audiobook, source, updateBook, fallbackFont,
+    activateSystemFont, data: bookData}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const chapterPath = path + `chapters/${chapterNo}/`;
@@ -112,10 +115,12 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在读取正文…</p>;
     return <ReadingView path={path} book={book} chapters={chapters} toc={toc} chapter={data}
-        params={params} startOffset={startOffset} turn={turn} audiobook={audiobook} source={source} updateBook={updateBook}/>;
+        params={params} startOffset={startOffset} turn={turn} audiobook={audiobook} source={source} updateBook={updateBook}
+        fallbackFont={fallbackFont} activateSystemFont={activateSystemFont}/>;
 }
 
-function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn, audiobook, source, updateBook}) {
+function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn, audiobook, source, updateBook, fallbackFont,
+    activateSystemFont}) {
     const {session, askLogin, openModal, navigate, toast, readerPreferences} = useApp();
     const {settings, theme, update: updateSettings} = readerPreferences;
     const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
@@ -142,7 +147,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
     const initialPositionSaved = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
-    const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn);
+    const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn, {fallbackFont, activateSystemFont});
     const {page, breadth, ready} = status;
     const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, book.saved);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
@@ -318,10 +323,10 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         shelfDisabled: chapter.offline || session.offline || savingBook,
     };
 
-    return <div className="reader" id="reader" data-theme={theme}
+    return <div className="reader" id="reader" data-theme={theme} data-font={fallbackFont ? "system" : "web"}
         style={{"--reading-size": `${settings.size}px`, "--reading-spacing": settings.spacing}}>
         <ReadingSpread book={book} chapter={chapter} toc={toc} sectionContext={sectionContext} leadWithSourceHeading={Boolean(sourceTitle)}
-            status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
+            activateSystemFont={activateSystemFont} status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
             path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
             select={selectedAction} previous={previous} next={next} listeningActive={audiobook.state !== "idle"}
             exitReader={exitReader} showContents={() => setPanel("toc")} showSettings={() => setPanel("settings")}

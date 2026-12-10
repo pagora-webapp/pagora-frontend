@@ -40,6 +40,7 @@ export function useSpreadTurn(host) {
             const overlay = document.createElement("div");
             overlay.className = "reader page-turn";
             overlay.dataset.theme = reader.dataset.theme;
+            overlay.dataset.font = reader.dataset.font;
             overlay.dataset.direction = direction > 0 ? "forward" : "backward";
             overlay.setAttribute("aria-hidden", "true");
             overlay.inert = true;

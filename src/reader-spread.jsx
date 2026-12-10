@@ -1,4 +1,5 @@
 import {useEffect, useRef} from "react";
+import {ReaderLoading} from "./reader-loading";
 import {PageText} from "./reader-page-content";
 import {SelectionToolbar, useReaderSelection} from "./reader-selection";
 import {Icon} from "./ui";
@@ -124,8 +125,8 @@ function Folio({page, total, breadth, ready, showMenu, showContents, listening, 
 
 export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourceHeading, status,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
-    listening, listeningActive, exitReader, showContents, showSettings}) {
-    const {page, total, breadth, ready} = status;
+    listening, listeningActive, exitReader, showContents, showSettings, activateSystemFont}) {
+    const {page, total, breadth, ready, fontProgress} = status;
     const selection = useReaderSelection(content, viewport);
     const gestures = usePageInteraction(flip, showMenu, selection);
     const {clear} = selection;
@@ -147,7 +148,7 @@ export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourc
             <button type="button" className="reader-turn reader-turn-previous icon-button" aria-label="上一页"
                 disabled={!canGoBack} onClick={() => turn(-1)}><Icon name="prev" size={22}/></button>
             <div className="reader-page-viewport" ref={viewport} data-ready={ready} data-spread={breadth} {...gestures}>
-                {!ready && <p className="reader-page-loading" role="status">正在排版本节…</p>}
+                {!ready && <ReaderLoading fontProgress={fontProgress} activateSystemFont={activateSystemFont}/>}
                 <div className="reader-scroll-extent" aria-hidden="true"/>
                 <div className="reader-page-columns" ref={columns}>
                     {chapter.text && <header className={leadWithSourceHeading ? "chapter-header-compact" : undefined}>
