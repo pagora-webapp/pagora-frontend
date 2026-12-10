@@ -4,6 +4,9 @@
 :root[data-reading-theme] body { background-color: var(--reader-surface); }
 
 .reader {
+    --reader-window-height: 100vh;
+    --reader-safe-top: 0px;
+    --reader-safe-bottom: 0px;
     --reader-serif: var(--serif);
     --reader-bg: #f3f1e7;
     --reader-ink: #342f28;
@@ -12,9 +15,19 @@
     --reader-soft: #eef0e4;
     --reader-green: #254f3e;
     --reader-mark: #587c62;
-    min-height: 100dvh;
+    min-height: var(--reader-window-height);
     background: var(--reader-surface);
     color: var(--reader-ink);
+}
+/* A definite height keeps the column flow horizontal on older WebViews. */
+@supports (height: 100dvh) {
+    .reader { --reader-window-height: 100dvh; }
+}
+@supports (padding-top: env(safe-area-inset-top, 0px)) {
+    .reader {
+        --reader-safe-top: env(safe-area-inset-top, 0px);
+        --reader-safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
 }
 .reader[data-font="system"] {
     --reader-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", "SimSun", Georgia, serif;
@@ -71,7 +84,7 @@
 
 
 .reading-frame {
-    --reader-vertical: calc(115px + env(safe-area-inset-top) + env(safe-area-inset-bottom));
+    --reader-vertical: calc(115px + var(--reader-safe-top) + var(--reader-safe-bottom));
     width: min(100%, 790px);
     margin-inline: auto;
     padding-inline: clamp(22px, 5.5vw, 56px);
@@ -94,15 +107,23 @@
 
 .reading-paper { position: relative; padding-block: 12px 8px; }
 .reader-page-viewport {
-    --reader-page-height: clamp(180px, calc(100dvh - var(--reader-vertical) - var(--listen-space, 0px)), 1050px);
+    --reader-page-height: calc(var(--reader-window-height) - var(--reader-vertical) - var(--listen-space, 0px));
     position: relative;
     height: var(--reader-page-height);
+    min-height: 180px;
+    max-height: 1050px;
     overflow: hidden;
     touch-action: pan-y pinch-zoom;
     overscroll-behavior-x: contain;
 }
+@supports (height: clamp(180px, 50vh, 1050px)) {
+    .reader-page-viewport {
+        --reader-page-height: clamp(180px, calc(var(--reader-window-height) - var(--reader-vertical) - var(--listen-space, 0px)), 1050px);
+    }
+}
 
-.reader-page-columns { width: 100%; height: 100%; column-count: 1; column-gap: 0; column-fill: auto; }
+/* A full-width column also fragments in WebKit versions that ignore column-count: 1. */
+.reader-page-columns { width: 100%; height: 100%; column-width: 100vw; column-gap: 0; column-fill: auto; }
 .reader-pagination-probe { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
 .reader-scroll-extent { position: absolute; top: 0; left: 0; width: var(--reading-extent, 100%); height: 1px; pointer-events: none; }
 .reader-page-viewport[data-ready="false"] .reader-page-columns { opacity: 0; pointer-events: none; }
@@ -206,7 +227,7 @@
             color-mix(in srgb, var(--reader-surface) 89%, var(--reader-line)) 50.1%,
             var(--reader-surface) 53%);
     }
-    .reader-page-columns { column-count: 2; column-gap: clamp(63px, 7.2vw, 95px); }
+    .reader-page-columns { column-width: auto; column-count: 2; column-gap: clamp(63px, 7.2vw, 95px); }
     .reader-folio { min-height: 54px; }
     .reader-folio-turn { display: none; }
     .reader-menu-trigger { bottom: 5px; }
@@ -274,7 +295,7 @@
     .reader-toc nav, .reader-note-list { overscroll-behavior-y: contain; }
 }
 
-.reader-paragraph[data-page-break] { break-before: column; }
+.reader-paragraph[data-page-break] { -webkit-column-break-before: always; break-before: column; }
 .selection-highlights { position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: .27; }
 .selection-highlight { position: absolute; background: #b98f2c; border-radius: 2px; }
 .selection-handle {
