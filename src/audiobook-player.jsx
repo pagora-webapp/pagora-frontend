@@ -41,6 +41,7 @@ export function AudiobookMiniPlayer({player, onOpen}) {
 export function AudiobookSheet({player, close, navigateTo, chapter}) {
     const {catalog, catalogError, state, track, time, duration, voice, resume, error, target} = player;
     const hasTrack = Boolean(track && duration);
+    const provider = catalog?.voices.find(option => option.id === voice)?.provider;
     const isActive = ["playing", "paused", "finished"].includes(state);
     function returnToText() {
         close();
@@ -83,7 +84,9 @@ export function AudiobookSheet({player, close, navigateTo, chapter}) {
                 {player.newTarget && isActive && <button className="text-link" type="button" onClick={() => player.start(target)}>从所选位置播放</button>}
                 {player.position && <button className="text-link" type="button" onClick={returnToText}>回到正在朗读的位置</button>}
             </div>
-            {state === "idle" && <p className="muted audiobook-service">音频由腾讯云合成，首次播放需等待生成。</p>}
+            {(state === "idle" || provider === "fish") && <p className="muted audiobook-service">
+                {provider === "fish" ? "此音色由 Fish Audio 根据正文合成。" : "音频由腾讯云合成，首次播放需等待生成。"}
+            </p>}
         </div>}
     </BottomSheet>;
 }
