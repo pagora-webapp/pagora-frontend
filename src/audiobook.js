@@ -40,8 +40,8 @@ function offsetAt(track, time) {
 }
 
 function timeAt(track, offset) {
-    const cue = track.cues.find(([at]) => at >= offset);
-    return (cue ?? track.cues.at(-1))?.[1] / 1000 || 0;
+    const cue = track.cues.findLast(([at]) => at <= offset);
+    return cue ? cue[1] / 1000 : 0;
 }
 
 function reportMediaAction(name, handler) {
