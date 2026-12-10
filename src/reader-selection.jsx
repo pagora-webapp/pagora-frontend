@@ -171,7 +171,7 @@ export function useReaderSelection(content, viewport) {
 }
 
 const actions = [
-    ["copy", "copy", "复制"], ["highlight", "note", "划线"], ["note", "feed", "写想法"], ["share", "share", "分享书摘"],
+    ["listen", "headphones", "听书"], ["copy", "copy", "复制"], ["highlight", "note", "划线"], ["note", "feed", "写想法"], ["share", "share", "分享书摘"],
 ];
 
 export function SelectionToolbar({controls, onSelect}) {
