@@ -8,12 +8,11 @@ export function ModalHost({modal, close}) {
     return <Modal title={modal?.title} open={Boolean(modal)} close={close}>{modal?.content}</Modal>;
 }
 
-export function AuthDialog({afterLogin, next, reading = false}) {
+export function AuthDialog({afterLogin, next}) {
     const {session, setSession, closeModal, toast} = useApp();
     const [busy, setBusy] = useState(false);
     const loginURL = new URL(apiUrl("/auth/frienden/"));
     loginURL.searchParams.set("next", next || location.pathname + location.search);
-    const loginCopy = reading ? "使用 Frienden 登录后即可继续阅读。" : "使用 Frienden 同步书架、进度和笔记。";
     async function demo() {
         setBusy(true);
         try {
@@ -27,7 +26,7 @@ export function AuthDialog({afterLogin, next, reading = false}) {
     }
     return <>
         <p className="muted">{session.offline ? "联网后可以登录。" :
-            session.frienden ? loginCopy :
+            session.frienden ? "使用 Frienden 同步书架、进度和笔记。" :
                 session.demo ? "在这台设备上体验页间。" : "登录服务暂时不可用。"}</p>
         <div className="dialog-actions">
             {session.frienden && !session.offline && <a className="button primary" href={loginURL.href}>
@@ -147,10 +146,10 @@ function Comments({endpoint, initial, refresh}) {
         <div className="comments">{comments.length ? comments.map((row, index) =>
             <div className="comment" key={`${row.created}-${index}`}><Avatar user={row.user}/><div>
                 <strong>{row.user.name}</strong><p>{row.body}</p></div></div>) : <p className="muted">还没有回应。</p>}</div>
-        {session.user ? <form className="dialog-form" onSubmit={submit}>
+        {session.user && <form className="dialog-form" onSubmit={submit}>
             <label>写回应<textarea name="body" rows={3} required maxLength={1000}/></label>
             <p className="form-error" role="alert">{error}</p><button className="button primary" disabled={busy}>发送回应</button>
-        </form> : <p className="muted">登录后可以回复。</p>}
+        </form>}
     </>;
 }
 
@@ -173,14 +172,14 @@ function DeleteNote({note, endpoint, refresh}) {
 }
 
 export function NoteCard({note, refresh, feed = false, spotlight = false, discussion = false}) {
-    const {session, askLogin, openModal, toast} = useApp();
+    const {session, openModal, toast} = useApp();
     const [busy, setBusy] = useState(false);
     const [inlineComments, setInlineComments] = useState(null);
     const endpoint = `/api/notes/${note.id}/`;
     const label = {bookmark: "书签", highlight: "划线", note: "想法"}[note.kind];
     const jump = urlFor(note.book.id, note.chapter, note.start, note.id);
     async function interact(action) {
-        if (!session.user && action !== "comments") return askLogin();
+        if (!session.user && action !== "comments") return;
         setBusy(true);
         try {
             switch (action) {
@@ -221,7 +220,7 @@ export function NoteCard({note, refresh, feed = false, spotlight = false, discus
     return <article className={`note-card${spotlight ? " spotlight" : ""}${discussion ? " discussion-card" : ""}`} data-note-id={note.id}>
         <div className="note-by"><Avatar user={note.user}/><div><strong>{note.user.name}</strong>
             {!discussion && <small>{feed ? note.book.title : note.chapterTitle} · {label}</small>}</div>
-            {!note.own && feed && <button className="link-button note-follow" disabled={busy}
+            {session.user && !note.own && feed && <button className="link-button note-follow" disabled={busy}
                 onClick={() => interact("follow")}>{note.followed ? "已关注" : "关注"}</button>}
             {note.own && <span className="note-scope">{note.visibility === "private" ?
                 <><Icon name="lock" size={14}/> 私密</> : "读者可见"}</span>}
@@ -231,8 +230,9 @@ export function NoteCard({note, refresh, feed = false, spotlight = false, discus
         {note.body && <p>{note.body}</p>}
         <div className="note-actions">
             {note.visibility === "shared" && <>
-                <button className={`icon-button ${note.liked ? "liked" : ""}`} aria-label={note.liked ? "取消喜欢" : "喜欢"}
-                    aria-pressed={note.liked} disabled={busy} onClick={() => interact("like")}><Icon name="heart" size={17}/> {note.likes}</button>
+                {session.user ? <button className={`icon-button ${note.liked ? "liked" : ""}`} aria-label={note.liked ? "取消喜欢" : "喜欢"}
+                    aria-pressed={note.liked} disabled={busy} onClick={() => interact("like")}><Icon name="heart" size={17}/> {note.likes}</button> :
+                    <span className="icon-button" aria-label={`${note.likes} 个喜欢`}><Icon name="heart" size={17}/> {note.likes}</span>}
                 <button className="icon-button" aria-label="评论" disabled={busy}
                     aria-expanded={discussion ? Boolean(inlineComments) : undefined}
                     onClick={() => interact("comments")}><Icon name="feed" size={17}/> {note.replies}</button>

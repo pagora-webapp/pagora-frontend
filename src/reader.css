@@ -317,6 +317,7 @@
 .reader-selection[data-dragging="true"] .selection-toolbar { visibility: hidden; }
 .selection-toolbar { --toolbar-width: min(384px, calc(100vw - 16px)); position: fixed; z-index: 22; width: var(--toolbar-width); left: clamp(calc(var(--toolbar-width) / 2 + 8px), var(--selection-x), calc(100vw - var(--toolbar-width) / 2 - 8px)); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 4px; border: 1px solid #708475; background: #263e31; color: #fffaf0; border-radius: 8px; transform: translate(-50%, -100%); box-shadow: 0 4px 14px #202b2460; }
 .selection-toolbar[data-below="true"] { transform: translateX(-50%); }
+.selection-toolbar[data-copy-only="true"] { --toolbar-width: 88px; grid-template-columns: 1fr; }
 .selection-toolbar button { display: flex; gap: 3px; align-items: center; justify-content: center; padding: 6px 2px; min-height: 38px; border-radius: 4px; white-space: nowrap; font-size: 12px; touch-action: manipulation; }
 .selection-toolbar button:hover { background: #4b6954; }
 @media (pointer: coarse) {

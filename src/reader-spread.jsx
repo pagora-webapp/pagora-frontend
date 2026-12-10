@@ -127,7 +127,7 @@ function Folio({folio, ready, showMenu, showContents, listening, listeningActive
     </footer>;
 }
 
-export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
+export function ReadingSpread({book, chapter, toc, folio, probe, status, finish, signedIn,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
     listening, listeningActive, exitReader, showContents, showSettings, activateSystemFont, activeSentence}) {
     const {page, total, breadth, ready, fontProgress} = status;
@@ -164,6 +164,6 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
         </article>
         <Folio folio={folio} ready={ready} finish={finish} showMenu={showMenu} showContents={showContents} listening={listening}
             listeningActive={listeningActive} previous={canGoBack} next={canGoForward} turn={turn}/>
-        <SelectionToolbar controls={selection} onSelect={select}/>
+        <SelectionToolbar controls={selection} onSelect={select} signedIn={signedIn}/>
     </div>;
 }

@@ -3,7 +3,7 @@ import {api, bookURL, urlFor} from "./api";
 import {useAudiobook} from "./audiobook";
 import {AudiobookDock, AudiobookSheet} from "./audiobook-player";
 import {useBookPagination} from "./book-pagination";
-import {AuthDialog, NoteEditor} from "./overlays";
+import {NoteEditor} from "./overlays";
 import {BookSearch} from "./reader-book-actions";
 import {cacheBook, loadBook, openChapter, peekBook, peekChapter, updateChapterNotes} from "./offline-books";
 import {useReadingPages} from "./reader-pagination";
@@ -14,7 +14,6 @@ import {locateEntry} from "./reader-toc";
 import {useSpreadTurn} from "./reader-turn";
 import {useResource} from "./resource";
 import {ShareBookForm, ShareExcerptForm} from "./sharing";
-import {Modal} from "./surfaces";
 import {PageError, message, useApp} from "./ui";
 
 const preferenceKey = "pagora-reader-settings";
@@ -54,17 +53,7 @@ function leaveReader(navigate, source, bookId) {
     else navigate(source?.path || bookURL(bookId), {replace: true});
 }
 
-export function Reader(props) {
-    const {session, navigate} = useApp();
-    if (!session.user) {
-        return <Modal title="登录后阅读" close={() => leaveReader(navigate, props.source, props.bookId)}>
-            <AuthDialog reading/>
-        </Modal>;
-    }
-    return <AuthenticatedReader {...props}/>;
-}
-
-function AuthenticatedReader({bookId, params, source}) {
+export function Reader({bookId, params, source}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const path = `/api/books/${bookId}/`;
@@ -152,7 +141,8 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
 
 function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn, audiobook, source, updateBook, fallbackFont,
     activateSystemFont, spoken, audioPanel, setAudioPanel}) {
-    const {session, askLogin, openModal, navigate, toast, readerPreferences} = useApp();
+    const {session, openModal, navigate, toast, readerPreferences} = useApp();
+    const signedIn = Boolean(session.user);
     const {settings, theme, update: updateSettings} = readerPreferences;
     const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
     const {rows, marks} = annotations;
@@ -182,7 +172,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const {page, breadth, ready} = status;
     const {folio, probe} = useBookPagination({owner: session.user?.id, path, chapters, toc, chapter: chapter.number, status, settings,
         fallbackFont, activateSystemFont});
-    const tracking = book.saved || !book.progress;
+    const tracking = signedIn && (book.saved || !book.progress);
     const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, tracking);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
     const finalSpread = ready && chapterIndex >= 0 && !next && page + breadth >= status.total;
@@ -268,7 +258,6 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     async function selectedAction({start, end, quote}, kind) {
-        if (kind === "listen") return startAudio(start);
         if (kind === "copy") {
             try {
                 await navigator.clipboard.writeText(quote);
@@ -279,8 +268,9 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
             }
             return;
         }
+        if (!signedIn) return;
+        if (kind === "listen") return startAudio(start);
         if (chapter.offline || !navigator.onLine) return toast(kind === "share" ? "联网后可以生成书摘链接" : "联网后可以保存划线和想法");
-        if (!session.user) return askLogin();
         if (end - start > 800) return toast("请选择 800 字以内的一段正文");
         if (kind === "share") return openModal("分享书摘", <ShareExcerptForm book={book} chapter={chapter.number}
             selection={{start, end, quote}}/>);
@@ -294,10 +284,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     async function bookmark() {
-        if (!session.user) {
-            closePanel();
-            return askLogin();
-        }
+        if (!signedIn) return;
         const start = anchor.current.offset;
         if (rows.some(entry => entry.own && entry.kind === "bookmark" && entry.start === start)) return toast("这个位置已有书签");
         try {
@@ -316,11 +303,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     async function changeReadingState(action) {
-        if (!session.user) {
-            closePanel();
-            return askLogin(undefined, action === "complete" ? urlFor(book.id, chapter.number) + "&end=1" : undefined);
-        }
-        if (savingBook) return;
+        if (!signedIn || savingBook) return;
         setSavingBook(true);
         try {
             if (action === "shelf") {
@@ -345,7 +328,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     function startAudio(offset) {
-        if (!ready) return;
+        if (!signedIn || !ready) return;
         if (chapter.offline || session.offline || !navigator.onLine) return toast("联网后可以听书");
         if (chapterIndex < 0 || !textLength) return toast("此页没有可朗读的正文");
         const from = offset ?? pageStart();
@@ -356,25 +339,26 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
 
     const tools = {
         search: () => { closePanel(); openModal("搜索书内", <BookSearch path={path} bookId={book.id}/>); },
-        bookmark: () => { closePanel(); bookmark(); },
+        bookmark: signedIn ? () => { closePanel(); bookmark(); } : null,
         shareBook,
-        toggleShelf: () => changeReadingState("shelf"),
-        toggleFinished: book.progress?.finished ? () => changeReadingState("reading") : null,
+        toggleShelf: signedIn ? () => changeReadingState("shelf") : null,
+        toggleFinished: signedIn && book.progress?.finished ? () => changeReadingState("reading") : null,
         shelfDisabled: chapter.offline || session.offline || savingBook,
     };
 
     return <div className="reader" id="reader" data-theme={theme} data-font={fallbackFont ? "system" : "web"}
         style={{"--reading-size": `${settings.size}px`, "--reading-spacing": settings.spacing}}>
         <ReadingSpread book={book} chapter={chapter} toc={toc} folio={folio} probe={probe} activateSystemFont={activateSystemFont}
+            signedIn={signedIn}
             activeSentence={activeSentence}
             status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
             path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
             select={selectedAction} previous={previous} next={next} listeningActive={audiobook.state !== "idle"}
-            finish={finalSpread ? {disabled: tools.shelfDisabled, label: book.progress?.finished ? "书评" : "读完",
+            finish={signedIn && finalSpread ? {disabled: tools.shelfDisabled, label: book.progress?.finished ? "书评" : "读完",
                 action: () => book.progress?.finished ? navigate(bookURL(book.id) + "?review=write", {replace: true}) :
                     changeReadingState("complete")} : null}
             exitReader={exitReader} showContents={() => setPanel("toc")} showSettings={() => setPanel("settings")}
-            listening={<AudiobookDock player={audiobook} onStart={() => startAudio()} onOpen={() => setAudioPanel("main")}/>}/>
+            listening={signedIn && <AudiobookDock player={audiobook} onStart={() => startAudio()} onOpen={() => setAudioPanel("main")}/>}/>
         <ReaderPanels panel={panel} open={setPanel} close={closePanel} book={book} toc={toc} activePath={activePath}
             chapterCount={chapters.length} settings={settings} update={updateSettings} tools={tools}
             discussion={passage && {path, chapter: chapter.number, selection: passage, revision, refresh: refreshNotes, select: selectedAction,

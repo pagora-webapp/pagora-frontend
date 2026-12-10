@@ -1,9 +1,13 @@
 import {useEffect, useState} from "react";
 import {api} from "./api";
 import {NoteCard} from "./overlays";
-import {Icon, message} from "./ui";
+import {Icon, message, useApp} from "./ui";
+
+const actions = [["copy", "copy", "复制"], ["highlight", "note", "划线"], ["note", "feed", "写想法"],
+    ["share", "share", "分享书摘"]];
 
 export function PassageDiscussion({path, chapter, selection, revision, refresh, select, offline}) {
+    const {session} = useApp();
     const [result, setResult] = useState(null);
     const [error, setError] = useState("");
     const [moreError, setMoreError] = useState("");
@@ -52,8 +56,7 @@ export function PassageDiscussion({path, chapter, selection, revision, refresh, 
             <blockquote>{quote}</blockquote>
             {result?.highlights > 0 && <p className="discussion-highlight-count">{result.highlights} 人划线</p>}
             <div className="discussion-actions" aria-label="书摘操作">
-                {[["copy", "copy", "复制"], ["highlight", "note", "划线"], ["note", "feed", "写想法"],
-                    ["share", "share", "分享书摘"]].map(([kind, icon, label]) =>
+                {(session.user ? actions : actions.slice(0, 1)).map(([kind, icon, label]) =>
                     <button key={kind} onClick={() => select(selection, kind)}><Icon name={icon} size={19}/>{label}</button>)}
             </div>
         </div>
@@ -64,7 +67,7 @@ export function PassageDiscussion({path, chapter, selection, revision, refresh, 
                     <button className="text-link" onClick={() => setAttempt(value => value + 1)}>重试</button></div> :
                 !result ? <p className="panel-empty" role="status">正在读取点评…</p> :
                 result.notes.length ? result.notes.map(note => <NoteCard note={note} refresh={update} discussion key={note.id}/>) :
-                <p className="panel-empty">还没有点评。你可以写下读到这句话时的想法。</p>}
+                <p className="panel-empty">{session.user ? "还没有点评。你可以写下读到这句话时的想法。" : "还没有点评。"}</p>}
             {result?.more && <button className="button discussion-more" onClick={more} disabled={busy}>
                 {busy ? "正在读取…" : "更多点评"}</button>}
             {moreError && <p className="form-error" role="alert">{moreError}</p>}

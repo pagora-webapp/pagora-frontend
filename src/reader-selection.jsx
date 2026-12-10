@@ -195,10 +195,11 @@ const actions = [
     ["share", "share", "分享书摘"], ["listen", "headphones", "从这里听"],
 ];
 
-export function SelectionToolbar({controls, onSelect}) {
+export function SelectionToolbar({controls, onSelect, signedIn}) {
     const {selection, clear, dragging, startDrag, moveDrag, endDrag, adjustKey} = controls;
     if (!selection) return null;
     const {boxes, handles, native} = selection;
+    const available = signedIn ? actions : actions.slice(0, 1);
     const first = boxes[0], last = boxes.at(-1);
     const below = first.top < 85 && last.bottom + 92 < innerHeight;
     const box = below ? last : first;
@@ -212,9 +213,9 @@ export function SelectionToolbar({controls, onSelect}) {
             aria-keyshortcuts="ArrowLeft ArrowRight" style={{left: point.x, top: point.bottom}}
             onPointerDown={event => startDrag(event, edge)} onPointerMove={moveDrag} onPointerUp={endDrag}
             onLostPointerCapture={endDrag} onPointerCancel={endDrag} onKeyDown={event => adjustKey(event, edge)}/>)}
-        <div className="selection-toolbar" role="group" aria-label="所选正文" data-below={below}
+        <div className="selection-toolbar" role="group" aria-label="所选正文" data-below={below} data-copy-only={!signedIn}
             style={{"--selection-x": `${box.left + box.width / 2}px`, top: below ? box.bottom + 26 : Math.max(62, box.top - 9)}}>
-            {actions.map(([kind, icon, label]) => <button key={kind} type="button"
+            {available.map(([kind, icon, label]) => <button key={kind} type="button"
                 onPointerDown={event => { if (event.pointerType === "mouse") event.preventDefault(); }}
                 onClick={() => { clear(); onSelect(selection, kind); }}><Icon name={icon} size={17}/> {label}</button>)}
         </div>

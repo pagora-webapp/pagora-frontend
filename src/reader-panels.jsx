@@ -20,13 +20,14 @@ function useWideReader() {
 }
 
 function ReaderMenu({book, open, search, bookmark, shareBook, toggleShelf, toggleFinished, shelfDisabled}) {
+    const {session} = useApp();
     const items = [
-        ["search", "搜索书内", search], ["note", "笔记与书签", () => open("notes")],
+        ["search", "搜索书内", search], ["note", session.user ? "笔记与书签" : "本节笔记", () => open("notes")],
         ["bookmark", "添加书签", bookmark], ["share", "分享书籍", shareBook],
         ["shelf", book.saved ? "移出书架" : "加入书架", toggleShelf, shelfDisabled],
         ...(toggleFinished ? [["check", book.progress?.finished ? "移回在读" : "标记读完", toggleFinished, shelfDisabled]] : []),
     ];
-    return <div className="reader-actions">{items.map(([icon, label, action, disabled]) =>
+    return <div className="reader-actions">{items.filter(([, , action]) => action).map(([icon, label, action, disabled]) =>
         <button key={icon} type="button" onClick={action} disabled={disabled}>
             <Icon name={icon} size={19}/>{label}<Icon name="next" size={15}/>
         </button>)}</div>;
@@ -82,14 +83,14 @@ function NotesPanel({path, chapter, rows, spotlight, refresh, revision, bookmark
         if (error) return message(error);
         if (personal && !data) return "正在读取…";
         if (tab === "bookmarks") return "还没有书签。";
-        if (tab === "own" && !session.user) return "登录后，你的笔记会在这里汇总。";
+        if (!session.user) return "本节还没有公开笔记。";
         return "选中一段正文，即可划线或写下想法。";
     }
 
     return <div className="reader-notes">
-        <div className="note-tabs">{[["chapter", "本节"], ["own", "我的"], ["bookmarks", "书签"]].map(([id, label]) =>
+        {session.user && <div className="note-tabs">{[["chapter", "本节"], ["own", "我的"], ["bookmarks", "书签"]].map(([id, label]) =>
             <button type="button" key={id} className={tab === id ? "selected" : ""} aria-pressed={tab === id}
-                onClick={() => setTab(id)}>{label}</button>)}</div>
+                onClick={() => setTab(id)}>{label}</button>)}</div>}
         <div className="reader-note-list" ref={list}>
             {tab === "bookmarks" && <button type="button" className="button reader-add-bookmark" onClick={bookmark}>
                 <Icon name="bookmark" size={17}/> 标记这一页</button>}
@@ -104,9 +105,10 @@ const titles = {menu: "阅读操作", toc: "目录", notes: "笔记与书签", s
 
 export function ReaderPanels({panel, open, close, book, toc, activePath, chapterCount, settings, update, notes, discussion, tools}) {
     const wide = useWideReader();
+    const {session} = useApp();
     if (!panel) return null;
     const Surface = wide && panel !== "menu" ? Drawer : BottomSheet;
-    return <Surface key={panel} title={titles[panel]} close={close} side={panel === "toc" ? "start" : "end"}
+    return <Surface key={panel} title={panel === "notes" && !session.user ? "本节笔记" : titles[panel]} close={close} side={panel === "toc" ? "start" : "end"}
         className={panel === "discussion" ? "passage-drawer" : ""}>
         {panel === "menu" && <ReaderMenu book={book} open={open} {...tools}/>}
         {panel === "settings" && <ReaderSettings settings={settings} update={update}/>}
