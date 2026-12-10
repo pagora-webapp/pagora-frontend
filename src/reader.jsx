@@ -1,8 +1,8 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
-import {api, apiUrl, urlFor} from "./api";
+import {api, urlFor} from "./api";
 import {NoteEditor} from "./overlays";
 import {BookSearch} from "./reader-book-actions";
-import {cacheBook, loadBook, offlineStatus, openChapter, peekBook, peekChapter, updateChapterNotes} from "./offline-books";
+import {cacheBook, loadBook, openChapter, peekBook, peekChapter, updateChapterNotes} from "./offline-books";
 import {useReadingPages} from "./reader-pagination";
 import {ReaderPanels} from "./reader-panels";
 import {localReadingPosition, useReadingProgress} from "./reader-progress";
@@ -11,7 +11,7 @@ import {locateEntry} from "./reader-toc";
 import {useSpreadTurn} from "./reader-turn";
 import {useResource} from "./resource";
 import {ShareBookForm, ShareExcerptForm} from "./sharing";
-import {Icon, PageError, message, useApp} from "./ui";
+import {PageError, message, useApp} from "./ui";
 
 const preferenceKey = "pagora-reader-settings";
 const defaults = {theme: "system", size: 19, spacing: 1.95, showMarks: true, cornerQuotes: true};
@@ -86,38 +86,26 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
     }, []);
     const load = useCallback(key => openChapter(owner, key), [owner, networkRevision]);
     const {data, error} = useResource(chapterPath, load, peekChapter(owner, chapterPath));
-    const [cacheState, setCacheState] = useState("");
     useEffect(() => {
-        let active = true;
-        const status = event => {
-            if (event.detail.owner === owner && event.detail.path === path) setCacheState(event.detail.state);
-        };
         function start() { cacheBook(owner, path, bookData, chapterNo); }
-        window.addEventListener("pagora-book-cache", status);
         window.addEventListener("online", start);
-        offlineStatus(owner, path).then(state => { if (active) setCacheState(current => current || state); }).catch(() => {});
         if (data) {
             // Keep the current chapter's foreground request ahead of the rest of the book.
             const neighbors = [chapters.find(row => row.number > chapterNo), chapters.findLast(row => row.number < chapterNo)];
             for (const next of neighbors) if (next) openChapter(owner, path + `chapters/${next.number}/`).catch(() => {});
             start();
         }
-        return () => {
-            active = false;
-            window.removeEventListener("pagora-book-cache", status);
-            window.removeEventListener("online", start);
-        };
+        return () => window.removeEventListener("online", start);
     }, [owner, path, bookData, chapterNo, chapters, data]);
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在读取正文…</p>;
-    return <ReadingView path={path} initialBook={book} chapters={chapters} toc={toc} chapter={data} cacheState={cacheState}
-        retryCache={() => cacheBook(owner, path, bookData, chapterNo)} params={params} startOffset={startOffset} turn={turn}/>;
+    return <ReadingView path={path} book={book} chapters={chapters} toc={toc} chapter={data}
+        params={params} startOffset={startOffset} turn={turn}/>;
 }
 
-function ReadingView({path, initialBook, chapters, toc, chapter, params, startOffset, cacheState, retryCache, turn}) {
-    const {session, askLogin, openModal, closeModal, navigate, toast, readerPreferences} = useApp();
+function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn}) {
+    const {session, askLogin, openModal, navigate, toast, readerPreferences} = useApp();
     const {settings, theme, update: updateSettings} = readerPreferences;
-    const [book, setBook] = useState(initialBook);
     const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
     const {rows, marks} = annotations;
     const [revision, setRevision] = useState(0);
@@ -125,25 +113,24 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const [panel, setPanel] = useState(() => spotlight === null ? null : "notes");
     const [passage, setPassage] = useState(null);
     const viewport = useRef(null), columns = useRef(null), content = useRef(null);
-    const saved = useRef(initialBook.saved);
 
     const chapterIndex = chapters.findIndex(row => row.number === chapter.number);
     const previous = chapterIndex < 0 ? chapters.findLast(row => row.number < chapter.number) : chapters[chapterIndex - 1];
     const next = chapterIndex < 0 ? chapters.find(row => row.number > chapter.number) : chapters[chapterIndex + 1];
     const explicitOffset = params.has("at");
-    const resume = !params.has("c") && initialBook.progress?.chapter === chapter.number;
+    const resume = !params.has("c") && book.progress?.chapter === chapter.number;
     const textLength = Array.from(chapter.text).length;
     const chapterEnd = params.has("end") && !explicitOffset;
     const originOffset = queryNumber(params, "at", chapterEnd ? textLength :
-        resume ? initialBook.progress.offset : startOffset);
+        resume ? book.progress.offset : startOffset);
     const originIllustration = chapterEnd && !textLength && chapter.images.length ? chapter.images.length - 1 :
-        resume ? initialBook.progress.illustration ?? null : null;
+        resume ? book.progress.illustration ?? null : null;
     const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
     const initialPositionSaved = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
     const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn);
     const {page, total, breadth, ready} = status;
-    const {save, schedule, pause} = useReadingProgress(path, initialBook.id, chapter.number, anchor, saved);
+    const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, book.saved);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
     const sectionPath = locateEntry(toc, chapter.number, 0)?.path ?? [];
     const parent = sectionPath.slice(0, -1).reduce((item, index) =>
@@ -172,12 +159,12 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         if (!ready || initialPositionSaved.current) return;
         initialPositionSaved.current = true;
         anchor.current.page = page + 1;
-        const progress = initialBook.progress;
-        if (initialBook.saved && !explicitOffset && (!progress?.readingAt || (params.has("c") &&
+        const progress = book.progress;
+        if (book.saved && !explicitOffset && (!progress?.readingAt || (params.has("c") &&
             (progress.chapter !== chapter.number || progress.offset !== originOffset || progress.illustration !== originIllustration)))) {
             save().catch(error => toast(message(error)));
         }
-    }, [ready, page, initialBook, params, explicitOffset, chapter.number, originOffset, originIllustration, save, toast]);
+    }, [ready, page, book, params, explicitOffset, chapter.number, originOffset, originIllustration, save, toast]);
 
     const flip = useCallback(direction => {
         if (!ready || turn.busy()) return;
@@ -190,11 +177,11 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         }
         const destination = direction > 0 ? next : previous;
         if (destination) {
-            const link = urlFor(initialBook.id, destination.number);
+            const link = urlFor(book.id, destination.number);
             turn.begin(viewport.current, direction);
             navigate(direction < 0 ? `${link}&end=1` : link);
         }
-    }, [ready, turn, move, schedule, next, previous, initialBook.id, navigate]);
+    }, [ready, turn, move, schedule, next, previous, book.id, navigate]);
 
     const closePanel = useCallback(() => setPanel(null), []);
     const showMenu = useCallback(() => setPanel("menu"), []);
@@ -254,49 +241,6 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
         } catch (error) { toast(message(error)); }
     }
 
-    async function changeShelf() {
-        if (!session.user) return askLogin();
-        const remove = saved.current;
-        closeModal();
-        await pause();
-        try {
-            const result = await api(path + "shelf/", {method: remove ? "DELETE" : "POST"});
-            setBook(result.book);
-            saved.current = result.book.saved;
-            if (!remove) await save();
-            toast(remove ? "已移出书架" : "已加入书架");
-        } catch (error) { toast(message(error)); }
-    }
-
-    async function toggleFinished() {
-        if (!session.user) return askLogin();
-        const finished = !book.progress?.finished;
-        try {
-            await pause();
-            await save({finished, ...(finished && {at: textLength, illustration: null, page: null})});
-            saved.current = true;
-            setBook(current => ({...current, saved: true, progress: {...current.progress, finished}}));
-            closeModal();
-            toast(finished ? "已标记读完" : "已恢复为在读");
-        } catch (error) { toast(message(error)); }
-    }
-
-    function bookActions() {
-        closePanel();
-        openModal(book.title, <>
-            <p className="muted">{book.author}{book.description ? ` · ${book.description}` : ""}</p>
-            {cacheState === "error" && !chapter.offline && <p className="muted reader-offline-action">
-                离线缓存暂未完成。 <button className="text-link" onClick={() => { retryCache(); closeModal(); }}>重试</button></p>}
-            <div className="dialog-actions">
-                <button className="button" onClick={shareBook}><Icon name="share" size={17}/> 分享书籍</button>
-                <button className="button" onClick={changeShelf}>{book.saved ? "移出书架" : "加入书架"}</button>
-                <button className="button" onClick={toggleFinished}>{book.progress?.finished ? "恢复为在读" : "标记读完"}</button>
-                {book.owned && !book.featured && !chapter.offline &&
-                    <a className="button" href={apiUrl(path + "source/")}><Icon name="download" size={17}/> 下载原文件</a>}
-            </div>
-        </>);
-    }
-
     function shareBook() {
         closePanel();
         openModal("分享书籍", <ShareBookForm book={book}/>);
@@ -305,7 +249,6 @@ function ReadingView({path, initialBook, chapters, toc, chapter, params, startOf
     const tools = {
         search: () => { closePanel(); openModal("搜索书内", <BookSearch path={path} bookId={book.id}/>); },
         bookmark: () => { closePanel(); bookmark(); },
-        actions: bookActions,
         shareBook,
         turn: direction => { closePanel(); flip(direction); },
         canGoBack: ready && Boolean(previous || page > 0),

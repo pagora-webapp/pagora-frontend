@@ -154,15 +154,6 @@ export async function offlineImage(owner, path) {
     return response?.blob();
 }
 
-function announce(owner, path, state) {
-    window.dispatchEvent(new CustomEvent("pagora-book-cache", {detail: {owner, path, state}}));
-}
-
-export async function offlineStatus(owner, path) {
-    if (downloads.has(memoryKey(owner, path))) return "downloading";
-    return await read(owner, path + "complete") ? "ready" : "";
-}
-
 export function cacheBook(owner, path, data, current) {
     if (!("caches" in window) || !navigator.onLine) return;
     const key = memoryKey(owner, path);
@@ -171,11 +162,7 @@ export function cacheBook(owner, path, data, current) {
     const {signal} = controller;
     downloads.set(key, controller);
     async function download() {
-        if (await read(owner, path + "complete")) {
-            announce(owner, path, "ready");
-            return;
-        }
-        announce(owner, path, "downloading");
+        if (await read(owner, path + "complete")) return;
         const manifest = await api(path + "offline/", {signal});
         const order = [...manifest.chapters].sort((a, b) => Math.abs(a.number - current) - Math.abs(b.number - current));
         const jobs = order.map(details => async () => {
@@ -203,10 +190,8 @@ export function cacheBook(owner, path, data, current) {
         signal.throwIfAborted();
         await putJSON(owner, path, data);
         await putJSON(owner, path + "complete", true);
-        announce(owner, path, "ready");
     }
     download().catch(() => {
-        if (!signal.aborted) announce(owner, path, "error");
         controller.abort();
     }).finally(() => { if (downloads.get(key) === controller) downloads.delete(key); });
 }

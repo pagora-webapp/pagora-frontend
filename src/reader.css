@@ -259,14 +259,32 @@
 }
 
 .reader-paragraph[data-page-break] { break-before: column; }
-.reader-offline-action { margin-top: 11px; }
 .selection-highlight { position: fixed; z-index: 20; pointer-events: none; background: #b98f2c45; border-radius: 2px; }
+.selection-handle {
+    --handle-inset: 11px;
+    position: fixed; z-index: 21; width: 26px; height: 28px; padding: 0; margin: 0;
+    color: var(--reader-green); cursor: ew-resize;
+    touch-action: none; user-select: none; -webkit-touch-callout: none;
+}
+.selection-handle[data-edge="start"] { --handle-x: calc(100% - var(--handle-inset)); transform: translate(calc(-100% + var(--handle-inset)), -6px); }
+.selection-handle[data-edge="end"] { --handle-x: var(--handle-inset); transform: translate(calc(-1 * var(--handle-inset)), -6px); }
+.selection-handle::before, .selection-handle::after {
+    content: ""; position: absolute; left: var(--handle-x); transform: translateX(-50%); background: currentColor;
+}
+.selection-handle::before { top: 1px; width: 2px; height: 13px; }
+.selection-handle::after { top: 9px; width: 10px; height: 10px; border-radius: 100%; }
+.selection-handle:is(:hover, :focus-visible)::after { box-shadow: 0 0 0 3px var(--reader-surface); }
+.selection-handle:focus-visible { outline-offset: -3px; border-radius: 5px; }
+.reader-selection[data-dragging="true"] .selection-handle { pointer-events: none; }
+.reader-selection[data-dragging="true"] .selection-toolbar { visibility: hidden; }
 .selection-toolbar { --toolbar-width: min(310px, calc(100vw - 16px)); position: fixed; z-index: 22; width: var(--toolbar-width); left: clamp(calc(var(--toolbar-width) / 2 + 8px), var(--selection-x), calc(100vw - var(--toolbar-width) / 2 - 8px)); display: grid; grid-template-columns: .85fr .85fr 1fr 1.25fr; gap: 2px; padding: 4px; border: 1px solid #708475; background: #263e31; color: #fffaf0; border-radius: 8px; transform: translate(-50%, -100%); box-shadow: 0 4px 14px #202b2460; }
 .selection-toolbar[data-below="true"] { transform: translateX(-50%); }
 .selection-toolbar button { display: flex; gap: 3px; align-items: center; justify-content: center; padding: 6px 2px; min-height: 38px; border-radius: 4px; white-space: nowrap; font-size: 12px; touch-action: manipulation; }
 .selection-toolbar button:hover { background: #4b6954; }
 @media (pointer: coarse) {
     .reader .chapter-text { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    .selection-handle { width: 44px; height: 40px; }
+    .selection-handle::after { width: 13px; height: 13px; }
     .selection-toolbar button { min-height: 44px; }
 }
 

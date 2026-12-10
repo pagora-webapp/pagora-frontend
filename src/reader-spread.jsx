@@ -1,101 +1,16 @@
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useRef} from "react";
 import {PageText} from "./reader-page-content";
-import {offsetAtPoint, sentenceAt} from "./reader-text";
+import {SelectionToolbar, useReaderSelection} from "./reader-selection";
 import {Icon} from "./ui";
 
 export const twoPageQuery = "(min-width: 980px) and (hover: hover) and (pointer: fine)";
 
-function captureRange(content, range, touch = false) {
-    if (!range || range.collapsed || !content?.contains(range.startContainer) || !content.contains(range.endContainer)) return null;
-    const quote = range.toString();
-    if (!quote.trim()) return null;
-    const prefix = document.createRange();
-    prefix.selectNodeContents(content);
-    prefix.setEnd(range.startContainer, range.startOffset);
-    const start = Array.from(prefix.toString()).length;
-    const boxes = [...range.getClientRects()].filter(rect => rect.height && rect.width &&
-        rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight);
-    if (!boxes.length) return null;
-    return {start, end: start + Array.from(quote).length, quote, box: boxes[0], highlights: touch ? boxes : []};
-}
-
-function captureSelection(content) {
-    const selected = window.getSelection();
-    return captureRange(content, selected?.rangeCount ? selected.getRangeAt(0) : null);
-}
-
-function selectSentenceAtPoint(content, x, y) {
-    const paragraph = document.elementFromPoint(x, y)?.closest(".reader-paragraph");
-    if (!paragraph || !content?.contains(paragraph)) return null;
-    const text = paragraph.textContent;
-    const point = offsetAtPoint(paragraph, x, y);
-    const selected = point !== null && sentenceAt(text, point);
-    if (!selected) return null;
-    const range = document.createRange();
-    const start = Array.from(text).slice(0, selected.start).join("").length;
-    const end = start + selected.quote.length;
-    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
-    let offset = 0, part;
-    while ((part = walker.nextNode())) {
-        const next = offset + part.length;
-        if (offset <= start && start < next) range.setStart(part, start - offset);
-        if (offset < end && end <= next) {
-            range.setEnd(part, end - offset);
-            return captureRange(content, range, true);
-        }
-        offset = next;
-    }
-    return null;
-}
-
-const actions = [
-    ["copy", "copy", "复制"], ["highlight", "note", "划线"], ["note", "feed", "写想法"], ["share", "share", "分享书摘"],
-];
-
-function SelectionToolbar({selection, clear, onSelect}) {
-    if (!selection) return null;
-    const {box, highlights} = selection;
-    const below = box.top < 95;
-    return <>
-        {highlights.map((rect, index) => <span className="selection-highlight" key={index} aria-hidden="true"
-            style={{left: rect.left, top: rect.top, width: rect.width, height: rect.height}}/>)}
-        <div className="selection-toolbar" role="group" aria-label="所选正文" data-below={below}
-            style={{"--selection-x": `${box.left + box.width / 2}px`, top: below ? box.bottom + 9 : box.top - 9}}>
-            {actions.map(([kind, icon, label]) => <button key={kind} type="button"
-                onPointerDown={event => { if (event.pointerType === "mouse") event.preventDefault(); }}
-                onClick={() => { clear(); onSelect(selection, kind); }}><Icon name={icon} size={17}/> {label}</button>)}
-        </div>
-    </>;
-}
-
-function usePageInteraction(flip, showMenu, content) {
+function usePageInteraction(flip, showMenu, controls) {
     const touch = useRef(null);
     const lastGesture = useRef(0);
     const timer = useRef();
-    const [selection, setSelection] = useState(null);
-    const clear = () => {
-        window.getSelection()?.removeAllRanges();
-        setSelection(null);
-    };
-
-    useEffect(() => {
-        function select() {
-            if (!matchMedia("(pointer: coarse)").matches) setSelection(captureSelection(content.current));
-        }
-        const dismiss = event => {
-            if (!event.target.closest?.(".reader-page-viewport, .selection-toolbar")) setSelection(null);
-        };
-        const resize = () => setSelection(null);
-        document.addEventListener("selectionchange", select);
-        document.addEventListener("pointerdown", dismiss);
-        window.addEventListener("resize", resize);
-        return () => {
-            clearTimeout(timer.current);
-            document.removeEventListener("selectionchange", select);
-            document.removeEventListener("pointerdown", dismiss);
-            window.removeEventListener("resize", resize);
-        };
-    }, [content]);
+    const {selection, clear, selectSentence} = controls;
+    useEffect(() => () => clearTimeout(timer.current), []);
     useEffect(() => {
         const keyboard = event => {
             if (event.defaultPrevented || document.querySelector("dialog[open]") || event.altKey || event.ctrlKey ||
@@ -111,9 +26,12 @@ function usePageInteraction(flip, showMenu, content) {
         };
         document.addEventListener("keydown", keyboard);
         return () => document.removeEventListener("keydown", keyboard);
-    }, [flip, selection]);
+    }, [flip, selection, clear]);
 
     const gestures = {
+        onPointerDown(event) {
+            if (event.pointerType === "mouse" && selection?.native === false) clear();
+        },
         onClickCapture(event) {
             if (!lastGesture.current || performance.now() - lastGesture.current >= 500) return;
             event.preventDefault();
@@ -134,11 +52,9 @@ function usePageInteraction(flip, showMenu, content) {
             touch.current = origin;
             if (!event.target.closest?.(".reader-paragraph")) return;
             timer.current = setTimeout(() => {
-                const value = selectSentenceAtPoint(content.current, origin.x, origin.y);
-                if (value) {
+                if (selectSentence(origin.x, origin.y)) {
                     origin.selected = true;
                     lastGesture.current = performance.now();
-                    setSelection(value);
                 }
             }, 450);
         },
@@ -180,7 +96,7 @@ function usePageInteraction(flip, showMenu, content) {
             if (ratio > .32 && ratio < .68) showMenu();
         },
     };
-    return {gestures, selection, clear};
+    return gestures;
 }
 
 function Folio({page, total, breadth, ready, showMenu}) {
@@ -197,7 +113,9 @@ function Folio({page, total, breadth, ready, showMenu}) {
 export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourceHeading, status,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next}) {
     const {page, total, breadth, ready} = status;
-    const {gestures, selection, clear} = usePageInteraction(flip, showMenu, content);
+    const selection = useReaderSelection(content, viewport);
+    const gestures = usePageInteraction(flip, showMenu, selection);
+    const {clear} = selection;
     const canGoBack = ready && (previous || page > 0);
     const canGoForward = ready && (next || page + breadth < total);
     return <div className="reading-frame">
@@ -222,6 +140,6 @@ export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourc
                 disabled={!canGoForward} onClick={() => { clear(); flip(1); }}><Icon name="next" size={22}/></button>
         </article>
         <Folio {...status} showMenu={showMenu}/>
-        <SelectionToolbar selection={selection} clear={clear} onSelect={select}/>
+        <SelectionToolbar controls={selection} onSelect={select}/>
     </div>;
 }

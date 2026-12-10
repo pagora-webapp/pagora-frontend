@@ -31,15 +31,14 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
     const timer = useRef();
     const lastSent = useRef();
 
-    const save = useCallback(({at = anchor.current.offset, illustration = anchor.current.illustration,
-        page = anchor.current.page, finished} = {}) => {
-        if (!owner || (!saved.current && finished === undefined)) return Promise.resolve();
+    const save = useCallback(() => {
+        if (!owner || !saved) return Promise.resolve();
+        const {offset, illustration, page} = anchor.current;
         const previous = writes.get(bookId) || Promise.resolve();
-        const position = `${at}:${illustration}:${page}`;
-        if (position === lastSent.current && finished === undefined) return previous;
+        const position = `${offset}:${illustration}:${page}`;
+        if (position === lastSent.current) return previous;
         lastSent.current = position;
-        const data = {chapter, offset: at, illustration, page};
-        if (finished !== undefined) data.finished = finished;
+        const data = {chapter, offset, illustration, page};
         const readingAt = new Date().toISOString();
         const cacheKey = positionKey(owner, bookId);
         try { localStorage.setItem(cacheKey, JSON.stringify({...data, readingAt, pending: true})); } catch { /* optional */ }
@@ -86,19 +85,13 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
     }, [bookId, owner, path]);
 
     const schedule = useCallback(() => {
-        if (!saved.current) return;
+        if (!saved) return;
         clearTimeout(timer.current);
         timer.current = setTimeout(() => {
             timer.current = undefined;
             save().catch(error => toast(message(error)));
         }, 500);
     }, [saved, save, toast]);
-
-    function pause() {
-        clearTimeout(timer.current);
-        timer.current = undefined;
-        return writes.get(bookId)?.catch(() => {});
-    }
 
     useEffect(() => {
         const flush = () => {
@@ -114,5 +107,5 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
         };
     }, [save]);
 
-    return {save, schedule, pause};
+    return {save, schedule};
 }

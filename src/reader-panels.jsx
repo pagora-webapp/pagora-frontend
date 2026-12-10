@@ -18,17 +18,16 @@ function useWideReader() {
     return wide;
 }
 
-function ReaderMenu({open, search, actions, bookmark, shareBook, turn, canGoBack, canGoForward}) {
+function ReaderMenu({open, search, bookmark, shareBook, turn, canGoBack, canGoForward}) {
     const items = [
         ["list", "目录", () => open("toc")], ["note", "读者笔记", () => open("notes")], ["settings", "阅读设置", () => open("settings")],
-        ["search", "搜索书内", search], ["bookmark", "添加书签", bookmark], ["more", "书籍操作", actions],
+        ["search", "搜索书内", search], ["bookmark", "添加书签", bookmark], ["share", "分享书籍", shareBook],
     ];
     return <>
         <div className="reader-actions">{items.map(([icon, label, action]) =>
             <button key={icon} type="button" onClick={action}><Icon name={icon} size={22}/>{label}</button>)}</div>
         <div className="reader-menu-links">
             <Link href="/shelf/" className="link-button"><Icon name="back" size={16}/> 书架</Link>
-            <button className="text-link reader-share-book" onClick={shareBook}><Icon name="share" size={16}/> 分享书籍</button>
             <div>
                 <button type="button" className="icon-button" aria-label="上一页" disabled={!canGoBack} onClick={() => turn(-1)}>
                     <Icon name="prev" size={19}/></button>

@@ -16,13 +16,19 @@ export function asCornerQuotes(text) {
     });
 }
 
-export function offsetAtPoint(paragraph, x, y) {
+export function textCaretAtPoint(root, x, y) {
     const caret = document.caretPositionFromPoint?.(x, y) ?? document.caretRangeFromPoint?.(x, y);
     const node = caret?.offsetNode ?? caret?.startContainer;
-    if (node?.nodeType !== Node.TEXT_NODE || !paragraph.contains(node)) return null;
+    if (node?.nodeType !== Node.TEXT_NODE || !root.contains(node)) return null;
+    return {node, offset: caret.offset ?? caret.startOffset};
+}
+
+export function offsetAtPoint(paragraph, x, y) {
+    const caret = textCaretAtPoint(paragraph, x, y);
+    if (!caret) return null;
     const range = document.createRange();
     range.selectNodeContents(paragraph);
-    range.setEnd(node, caret.offset ?? caret.startOffset);
+    range.setEnd(caret.node, caret.offset);
     return Array.from(range.toString()).length;
 }
 
