@@ -15,6 +15,10 @@ function textRuns(content) {
     return {runs, length: end};
 }
 
+function columnForLeft(left, origin, step) {
+    return Math.max(0, Math.floor((left - origin + 0.5) / step));
+}
+
 function columnAt(viewport, step, runs, offset) {
     const range = document.createRange();
     const left = viewport.getBoundingClientRect().left - viewport.scrollLeft;
@@ -25,14 +29,28 @@ function columnAt(viewport, step, runs, offset) {
         range.setStart(run.node, start);
         range.setEnd(run.node, start + run.characters[index].length);
         const box = range.getBoundingClientRect();
-        if (box.height) return Math.max(0, Math.floor((box.left - left + 0.5) / step));
+        if (box.height) return columnForLeft(box.left, left, step);
     }
     return null;
 }
 
+export function lastTextColumn(range, origin, step, runs) {
+    // Source offsets include hidden separators. Measure the last visible text
+    // fragment instead of relying on the final source character having a box.
+    for (let index = runs.length - 1; index >= 0; index--) {
+        range.selectNodeContents(runs[index].node);
+        const boxes = range.getClientRects();
+        for (let fragment = boxes.length - 1; fragment >= 0; fragment--) {
+            const box = boxes[fragment];
+            if (box.width && box.height) return columnForLeft(box.left, origin, step);
+        }
+    }
+    return 0;
+}
+
 function illustrationColumn(viewport, step, element) {
-    const left = element.getBoundingClientRect().left - viewport.getBoundingClientRect().left + viewport.scrollLeft;
-    return Math.max(0, Math.floor((left + 0.5) / step));
+    const origin = viewport.getBoundingClientRect().left - viewport.scrollLeft;
+    return columnForLeft(element.getBoundingClientRect().left, origin, step);
 }
 
 function startOfColumn(viewport, step, content, column) {
@@ -66,9 +84,10 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         const {columnGap, columnCount} = getComputedStyle(columns);
         const breadth = Number(columnCount) || 1;
         const step = (width + (parseFloat(columnGap) || 0)) / breadth;
-        const {runs, length} = textRuns(content);
+        const {runs} = textRuns(content);
         const figures = [...content.querySelectorAll("[data-illustration]")];
-        const lastText = columnAt(viewport, step, runs, length - 1) ?? 0;
+        const origin = viewport.getBoundingClientRect().left - viewport.scrollLeft;
+        const lastText = lastTextColumn(document.createRange(), origin, step, runs);
         const last = figures.reduce((page, image) => Math.max(page, illustrationColumn(viewport, step, image)), lastText);
         const total = last + 1;
         const figure = figures[anchor.current.illustration ?? -1];
