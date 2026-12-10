@@ -8,7 +8,7 @@ function clock(seconds) {
 }
 
 const busy = state => state === "preparing" || state === "loading";
-const providers = {tencent: "腾讯云", fish: "Fish Audio"};
+const providers = {volcengine: "火山引擎 · 豆包", mimo: "小米 MiMo", tencent: "腾讯云", fish: "Fish Audio"};
 
 function playback(player) {
     const {state, track} = player;
@@ -82,6 +82,8 @@ export function AudiobookSheet({player, book, chapter, chapters, wide, close, na
     const {catalog, catalogError, state, track, time, duration, voice, resume, error, target, position} = player;
     const hasTrack = Boolean(track && duration);
     const selectedVoice = catalog?.voices.find(option => option.id === voice);
+    const startLabel = source => selectedVoice?.provider === "mimo" ? "从所在片段开头播放" :
+        source?.from === "selection" ? "从选中文字开始" : "从当前页开始";
     const title = track?.title || chapter.title || book.title;
     const resumeTitle = resume && chapters.find(item => item.number === resume.chapter)?.title;
     const Surface = wide ? Drawer : BottomSheet;
@@ -116,14 +118,14 @@ export function AudiobookSheet({player, book, chapter, chapters, wide, close, na
                         onClick={() => player.seek(time + 15)}><Icon name="forward" size={23}/><span aria-hidden="true">15</span></button>
                 </div>
                 <p className="listen-status" role={error ? "alert" : "status"}>{error || statusText(player) ||
-                    (state === "idle" ? target?.from === "selection" ? "从选中文字开始" : "从当前页开始" : "正在朗读")}</p>
+                    (state === "idle" ? startLabel(target) : "正在朗读")}</p>
                 {(resume && state === "idle" || player.newTarget && state !== "idle" || position) &&
                     <div className="listen-jumps">
                         {resume && state === "idle" && <button type="button" onClick={() => player.start(resume)}>
                             <Icon name="replay" size={17}/><span>继续上次收听{resumeTitle && <small>{resumeTitle}</small>}</span><Icon name="next" size={16}/>
                         </button>}
                         {player.newTarget && state !== "idle" && <button type="button" onClick={() => player.start(target)}>
-                            <Icon name="play" size={17}/><span>{target?.from === "selection" ? "从选中文字开始" : "从当前页开始"}</span><Icon name="next" size={16}/>
+                            <Icon name="play" size={17}/><span>{startLabel(target)}</span><Icon name="next" size={16}/>
                         </button>}
                         {position && <button type="button" onClick={returnToText}>
                             <Icon name="book" size={17}/><span>{track.hasTiming ? "定位到朗读位置" : "定位到当前片段"}</span><Icon name="next" size={16}/>
