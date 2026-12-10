@@ -28,9 +28,28 @@ jobs:
           cache: npm
       - uses: actions/configure-pages@v5
       - run: npm ci
+      - run: node --test src/*.test.js
       - run: npm run build:pages
+      - run: node scripts/write-release-manifest.mjs "$GITHUB_SHA" "$GITHUB_RUN_NUMBER"
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist-pages
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Verify Tencent mirror is serving the same release
+        timeout-minutes: 8
+        env:
+          MIRROR: https://pagora.6-79.cn
+        run: |
+          for attempt in {1..30}; do
+            if curl --fail --silent --max-time 8 "$MIRROR/release.json?run=$GITHUB_RUN_ID-$attempt" |
+              jq --exit-status --arg revision "$GITHUB_SHA" --argjson sequence "$GITHUB_RUN_NUMBER" \
+                 '.revision == $revision and .sequence == $sequence' > /dev/null; then
+              curl --fail --silent --max-time 10 "$MIRROR/api/session/" |
+                jq --exit-status 'has("frienden")' > /dev/null
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Tencent mirror has not published this release."
+          exit 1

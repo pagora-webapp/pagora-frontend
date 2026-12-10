@@ -1,4 +1,6 @@
-const apiOrigin = new URL(import.meta.env.VITE_PAGORA_API_ORIGIN || location.origin).origin;
+const configuredOrigin = location.origin === import.meta.env.VITE_PAGORA_MIRROR_ORIGIN
+    ? location.origin : import.meta.env.VITE_PAGORA_API_ORIGIN;
+const apiOrigin = new URL(configuredOrigin || location.origin).origin;
 let sessionCsrf = "";
 
 export function apiUrl(path) {
