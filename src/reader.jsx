@@ -46,7 +46,7 @@ function queryNumber(params, name, fallback) {
     return value !== null && /^\d{1,10}$/.test(value) ? Number(value) : fallback;
 }
 
-export function Reader({bookId, params}) {
+export function Reader({bookId, params, source}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const path = `/api/books/${bookId}/`;
@@ -56,14 +56,16 @@ export function Reader({bookId, params}) {
     const turn = useSpreadTurn(turnHost);
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在打开电子书…</p>;
-    return <ReadingBook {...{path, bookId, owner, params, data, turn, turnHost}}/>;
+    return <ReadingBook {...{path, bookId, owner, params, data, turn, turnHost, source}}/>;
 }
 
-function ReadingBook({path, bookId, owner, params, data, turn, turnHost}) {
+function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source}) {
     const audiobook = useAudiobook(path, data.book, owner);
+    const [bookUpdate, setBookUpdate] = useState(null);
     const {chapters} = data;
-    const book = useMemo(() => ({...data.book, progress: localReadingPosition(owner, bookId, data.book.progress)}),
-        [data.book, owner, bookId, params]);
+    const currentBook = bookUpdate || data.book;
+    const book = useMemo(() => ({...currentBook, progress: localReadingPosition(owner, bookId, currentBook.progress)}),
+        [currentBook, owner, bookId, params]);
     const readable = useMemo(() => chapters.filter(row => !row.navigation), [chapters]);
     const toc = useMemo(() => data.toc?.length ? data.toc : readable.map(row => ({
         title: row.title, chapter: row.number, offset: 0, children: [],
@@ -77,13 +79,14 @@ function ReadingBook({path, bookId, owner, params, data, turn, turnHost}) {
     const startOffset = !useRequested && chapterNo === start?.chapter ? start.offset : 0;
     return <>
         <ReadingChapter key={params.toString()} path={path} book={book} chapters={readable} toc={toc} chapterNo={chapterNo}
-            data={data} params={params} startOffset={startOffset} turn={turn} audiobook={audiobook}/>
+            data={data} params={params} startOffset={startOffset} turn={turn} audiobook={audiobook}
+            source={source} updateBook={setBookUpdate}/>
         <audio {...audiobook.audioProps}/>
         <div ref={turnHost} aria-hidden="true"/>
     </>;
 }
 
-function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, audiobook, data: bookData}) {
+function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, audiobook, source, updateBook, data: bookData}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const chapterPath = path + `chapters/${chapterNo}/`;
@@ -109,10 +112,10 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在读取正文…</p>;
     return <ReadingView path={path} book={book} chapters={chapters} toc={toc} chapter={data}
-        params={params} startOffset={startOffset} turn={turn} audiobook={audiobook}/>;
+        params={params} startOffset={startOffset} turn={turn} audiobook={audiobook} source={source} updateBook={updateBook}/>;
 }
 
-function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn, audiobook}) {
+function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn, audiobook, source, updateBook}) {
     const {session, askLogin, openModal, navigate, toast, readerPreferences} = useApp();
     const {settings, theme, update: updateSettings} = readerPreferences;
     const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
@@ -122,6 +125,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const [panel, setPanel] = useState(() => spotlight === null ? null : "notes");
     const [passage, setPassage] = useState(null);
     const [showAudio, setShowAudio] = useState(false);
+    const [savingBook, setSavingBook] = useState(false);
     const viewport = useRef(null), columns = useRef(null), content = useRef(null);
 
     const chapterIndex = chapters.findIndex(row => row.number === chapter.number);
@@ -139,7 +143,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const initialPositionSaved = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
     const {move, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn);
-    const {page, total, breadth, ready} = status;
+    const {page, breadth, ready} = status;
     const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, book.saved);
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
     const sectionPath = locateEntry(toc, chapter.number, 0)?.path ?? [];
@@ -258,6 +262,37 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         openModal("分享书籍", <ShareBookForm book={book}/>);
     }
 
+    function exitReader() {
+        if (source?.back) history.back();
+        else navigate(source?.path || (book.saved ? "/shelf/" : "/"), {replace: true});
+    }
+
+    async function changeReadingState(action) {
+        if (!session.user) {
+            closePanel();
+            return askLogin();
+        }
+        if (savingBook) return;
+        setSavingBook(true);
+        try {
+            if (action === "shelf") {
+                const {book: changed} = await api(path + "shelf/", {method: book.saved ? "DELETE" : "POST"});
+                updateBook(changed);
+                toast(changed.saved ? "已加入书架" : "已移出书架");
+            } else {
+                await save();
+                const {offset, illustration, page: positionPage} = anchor.current;
+                const finished = !book.progress?.finished;
+                const position = {chapter: chapter.number, offset, illustration, page: positionPage, finished};
+                await api(path + "progress/", {method: "POST", data: position});
+                updateBook({...book, saved: true, progress: {...position, readingAt: new Date().toISOString()}});
+                toast(finished ? "已标记读完" : "已移回在读");
+            }
+            closePanel();
+        } catch (failure) { toast(message(failure)); }
+        finally { setSavingBook(false); }
+    }
+
     function openAudio(offset) {
         if (!session.user) {
             closePanel();
@@ -275,13 +310,12 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     const tools = {
-        listen: () => openAudio(visibleOffset),
         search: () => { closePanel(); openModal("搜索书内", <BookSearch path={path} bookId={book.id}/>); },
         bookmark: () => { closePanel(); bookmark(); },
         shareBook,
-        turn: direction => { closePanel(); flip(direction); },
-        canGoBack: ready && Boolean(previous || page > 0),
-        canGoForward: ready && Boolean(next || page + breadth < total),
+        toggleShelf: () => changeReadingState("shelf"),
+        toggleFinished: book.saved ? () => changeReadingState("finished") : null,
+        shelfDisabled: chapter.offline || session.offline || savingBook,
     };
 
     return <div className="reader" id="reader" data-theme={theme}
@@ -290,7 +324,8 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
             status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
             path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
             select={selectedAction} previous={previous} next={next} listeningActive={audiobook.state !== "idle"}
-            listening={<AudiobookDock player={audiobook} onOpen={audiobook.state === "idle" ? tools.listen : () => openAudio()}/>}/>
+            exitReader={exitReader} showContents={() => setPanel("toc")} showSettings={() => setPanel("settings")}
+            listening={<AudiobookDock player={audiobook} onOpen={() => openAudio(audiobook.state === "idle" ? visibleOffset : undefined)}/>}/>
         <ReaderPanels panel={panel} open={setPanel} close={closePanel} book={book} toc={toc} activePath={activePath}
             chapterCount={chapters.length} settings={settings} update={updateSettings} tools={tools}
             discussion={passage && {path, chapter: chapter.number, selection: passage, revision, refresh: refreshNotes, select: selectedAction,

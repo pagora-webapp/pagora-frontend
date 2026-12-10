@@ -1,11 +1,12 @@
 import {useState} from "react";
 import {api} from "./api";
-import {AuthDialog} from "./overlays";
+import {AuthDialog, ImportForm} from "./overlays";
+import {InstallGuide} from "./install";
 import {rememberSession} from "./offline-books";
 import {clearReadingPositions} from "./reader-progress";
 import {useResource} from "./resource";
 import {Drawer} from "./surfaces";
-import {Avatar, Icon, message, useApp} from "./ui";
+import {Avatar, Icon, Link, message, useApp} from "./ui";
 
 const statusLabels = {
     connected: "已连接", expired: "需要重新连接", permission: "等待好友权限开通", unavailable: "暂时无法同步",
@@ -45,7 +46,6 @@ function FriendenSettings() {
     }
 
     return <section className="account-section" aria-label="Frienden 空间">
-        <h3>Frienden 空间</h3>
         {error ? <p className="muted">暂时无法读取空间。 <button className="link-button" onClick={reload}>重试</button></p> :
             !data ? <p className="muted" role="status">正在读取空间…</p> : <>
                 {data.spaces.length ? <ul className="friend-spaces">{data.spaces.map(space => <li key={space.id}>
@@ -80,7 +80,7 @@ function AppearanceSettings() {
 }
 
 export function AccountDrawer({section}) {
-    const {session, setSession, navigate, toast, startImport, closeAccount, openAccount} = useApp();
+    const {session, setSession, navigate, toast, installation, closeAccount, openAccount} = useApp();
     const [busy, setBusy] = useState(false);
 
     async function signOut() {
@@ -96,24 +96,38 @@ export function AccountDrawer({section}) {
         finally { setBusy(false); }
     }
 
-    const frienden = section === "frienden" && session.frienden && session.user && !session.user.demo;
-    return <Drawer title={frienden ? "好友与空间" : "我的账户"} open={Boolean(section)} close={closeAccount}>
-        {frienden ? <>
-            <button className="text-link account-back" onClick={() => openAccount()}>
-                <Icon name="back" size={17}/> 我的账户</button>
-            <FriendenSettings/>
-        </> : <div className="account-body">
-            {session.user ? <>
-                <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user.name}</strong>
-                    <p className="muted">{session.user.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>
-                <div className="account-section account-actions">
-                    <button disabled={session.offline} onClick={startImport}><Icon name="upload"/> <span>导入电子书</span><Icon name="next" size={17}/></button>
-                    {session.frienden && !session.user.demo && <button disabled={session.offline} onClick={() => openAccount("frienden")}>
-                        <Icon name="users"/> <span>好友与空间</span><Icon name="next" size={17}/></button>}
-                </div>
-            </> : <AuthDialog afterLogin={() => openAccount()}/>}
-            <AppearanceSettings/>
-            {session.user && <button className="text-link account-signout" onClick={signOut} disabled={busy || session.offline}>退出登录</button>}
-        </div>}
+    const titles = {main: "我的账户", frienden: "好友与空间", import: "导入电子书", install: "安装页间"};
+    const restricted = section === "frienden" && (!session.frienden || !session.user || session.user.demo) ||
+        section === "import" && (!session.user || session.offline);
+    const active = restricted ? "main" : section;
+    async function install() {
+        if (!await installation.prompt()) openAccount("install");
+    }
+
+    const back = <button type="button" className="text-link account-back" onClick={() => openAccount()}>
+        <Icon name="back" size={17}/> 返回账户</button>;
+    return <Drawer title={titles[active] || titles.main} open={Boolean(section)} close={closeAccount} className="account-drawer">
+        <div className="account-scroll" key={active}>
+            {active === "frienden" ? <>{back}<FriendenSettings/></> :
+                active === "import" ? <>{back}<ImportForm/></> :
+                active === "install" ? <>{back}<InstallGuide/></> : <div className="account-body">
+                {session.user ? <>
+                    <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user.name}</strong>
+                        <p className="muted">{session.user.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>
+                    <div className="account-section account-actions">
+                        <button type="button" disabled={session.offline} onClick={() => openAccount("import")}>
+                            <Icon name="upload"/><span>导入电子书</span><Icon name="next" size={17}/></button>
+                        <Link href="/shelf/?view=uploads">
+                            <Icon name="shelf"/><span>我的上传</span><Icon name="next" size={17}/></Link>
+                        {session.frienden && !session.user.demo && <button disabled={session.offline} onClick={() => openAccount("frienden")}>
+                            <Icon name="users"/> <span>好友与空间</span><Icon name="next" size={17}/></button>}
+                    </div>
+                </> : <AuthDialog afterLogin={() => openAccount()}/>}
+                <AppearanceSettings/>
+                {installation.visible && <button type="button" className="text-link account-install" onClick={install}>
+                    <Icon name="download" size={17}/> 安装页间</button>}
+                {session.user && <button className="text-link account-signout" onClick={signOut} disabled={busy || session.offline}>退出登录</button>}
+            </div>}
+        </div>
     </Drawer>;
 }

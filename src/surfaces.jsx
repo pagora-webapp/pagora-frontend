@@ -3,6 +3,8 @@ import {Icon} from "./ui";
 
 function DialogSurface({title, open = true, close, children, placement = "modal", className = ""}) {
     const dialog = useRef(null);
+    const heading = useRef(null);
+    const previousTitle = useRef(title);
     const titleId = useId();
     const gesture = useRef(null);
 
@@ -12,6 +14,10 @@ function DialogSurface({title, open = true, close, children, placement = "modal"
         if (!open && element.open) element.close();
         return () => { if (element.open) element.close(); };
     }, [open]);
+    useLayoutEffect(() => {
+        if (open && title !== previousTitle.current) heading.current?.focus({preventScroll: true});
+        previousTitle.current = title;
+    }, [open, title]);
 
     function dismissBackdrop(event) {
         if (event.target !== event.currentTarget) return;
@@ -33,7 +39,7 @@ function DialogSurface({title, open = true, close, children, placement = "modal"
                     if (gesture.current != null && event.clientY - gesture.current > 60) close();
                     gesture.current = null;
                 }}><span/></div>}
-            <div className="dialog-top"><h2 id={titleId}>{title}</h2>
+            <div className="dialog-top"><h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
                 <button type="button" className="icon-button" aria-label="关闭" onClick={close}><Icon name="close"/></button></div>
             {children}
         </>}

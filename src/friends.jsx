@@ -1,5 +1,6 @@
 import {useState} from "react";
 import {urlFor} from "./api";
+import {viewLink} from "./navigation";
 import {useResource} from "./resource";
 import {Avatar, BookCover, Empty, Icon, Link, message, useApp} from "./ui";
 
@@ -25,49 +26,50 @@ function ReadingActivity({entry, friend}) {
     </article>;
 }
 
-export function FriendsPage() {
-    const {session, openAccount} = useApp();
+const views = [["activity", "阅读动态"], ["together", "同读"], ["people", "好友"]];
+
+export function FriendsPage({view}) {
+    const {session, openAccount, askLogin} = useApp();
     const [refresh, setRefresh] = useState(0);
-    const [filter, setFilter] = useState("all");
+    const filter = views.some(([id]) => id === view) ? view : "activity";
     const {data, error} = useResource(session.user ? `/api/friends/?refresh=${refresh}` : null);
     const canLogin = session.frienden || session.demo;
-    const needsAttention = data?.available && (!data.spaces.length || data.spaces.some(space => space.status !== "connected"));
-    const activity = data?.activity.filter(item => filter !== "same" || item.sameBook);
+    const hasConnections = data?.spaces.some(space => space.status === "connected");
+    const needsAttention = data?.available && data.spaces.some(space => space.status !== "connected");
+    const activity = data?.activity.filter(item => filter !== "together" || item.sameBook);
     const friends = new Map(data?.friends.map(friend => [friend.id, friend]));
     const people = data?.friends ?? [];
-    return <div className="page narrow-top">
-        <div className="section-head page-heading friends-heading">
-            <div><h1>好友圈</h1><p>看看好友最近翻到了哪一页。</p></div>
-        </div>
+    return <div className="page collection-page friends-page">
+        <header className="section-head page-heading"><h1>好友圈</h1></header>
         {!session.user ? <Empty icon="users" title="登录后查看好友的阅读动态">
-            {canLogin && <button className="button primary" onClick={() => openAccount()}>登录页间</button>}
+            {canLogin && <button type="button" className="button primary" onClick={() => askLogin()}>登录页间</button>}
         </Empty> : error ? <Empty title="暂时无法读取好友圈"><p>{message(error)}</p>
             <button className="button" onClick={() => setRefresh(value => value + 1)}>重试</button></Empty> :
-            !data ? <p className="muted" role="status">正在同步好友圈…</p> : <div className="friends-layout">
-                <section aria-label="好友阅读动态">
-                    <div className="filters" aria-label="好友圈筛选">{[["all", "阅读动态"], ["same", "正在同读"], ["people", "好友"]].map(([id,label]) =>
-                        <button key={id} className={`filter ${id === filter ? "selected" : ""}`} aria-pressed={id === filter}
-                            onClick={() => setFilter(id)}>{label}</button>)}</div>
-                    {needsAttention && <div className="friends-sync">
-                        <span>部分好友动态可能还未同步。</span>
-                        <button className="text-link" onClick={() => openAccount("frienden")}>查看账户设置 <Icon name="next" size={15}/></button>
-                    </div>}
-                    {filter === "people" ? people.length ? <ul className="friends-roster">{people.map(friend =>
+            !data ? <p className="muted" role="status">正在同步好友圈…</p> : <>
+                <nav className="view-tabs" aria-label="好友圈视图">{views.map(([id, label]) =>
+                    <Link key={id} href={viewLink("/friends/", id, "activity")} aria-current={id === filter ? "page" : undefined}>
+                        {label}{id === "people" && <span>{people.length}</span>}
+                    </Link>)}</nav>
+                {needsAttention && hasConnections && <p className="friends-sync">
+                    <span>部分好友动态待同步</span>
+                    <button className="text-link" onClick={() => openAccount("frienden")}>管理连接 <Icon name="next" size={15}/></button>
+                </p>}
+                <section aria-label={views.find(([id]) => id === filter)[1]}>
+                    {data.available && !hasConnections && !data.activity.length && !people.length ?
+                        <Empty icon="users" title="连接 Frienden 空间后即可查看好友">
+                            <button className="button primary" onClick={() => openAccount("frienden")}>前往好友与空间</button>
+                        </Empty> :
+                    filter === "people" ? people.length ? <ul className="friends-roster">{people.map(friend =>
                         <li key={friend.id}><Avatar user={friend}/><div><strong>{friend.name}</strong>
                             <p className="muted">{friend.spaces.join(" · ")}</p></div></li>)}</ul> :
                         <Empty icon="users" title="暂无使用页间的好友"/> :
                         activity.length ? activity.map(entry => <ReadingActivity key={`${entry.reader}:${entry.book.id}`}
-                            entry={entry} friend={friends.get(entry.reader)}/>) :
-                        <Empty icon="book" title={filter === "same" ? "暂时没有同读动态" : "暂时没有好友阅读动态"}>
-                            {filter === "same" && <p>你和好友开始读同一本书后，这里会显示同读进度。</p>}
+                            entry={entry} friend={friends.get(entry.reader) || {name: "页间读者"}}/>) :
+                        <Empty icon="book" title={filter === "together" ? "暂时没有同读动态" : "暂时没有好友阅读动态"}>
+                            {filter === "together" && <p>你和好友开始读同一本书后，这里会显示同读进度。</p>}
+                            {filter === "together" && <Link className="button" href="/friends/">查看阅读动态</Link>}
                         </Empty>}
                 </section>
-                {people.length > 0 && filter !== "people" && <aside className="friends-overview" aria-label="好友">
-                    <h2>好友 <span>{people.length}</span></h2>
-                    <ul className="friends-roster">{people.slice(0, 5).map(friend => <li key={friend.id}>
-                        <Avatar user={friend} size="small"/><strong>{friend.name}</strong></li>)}</ul>
-                    {people.length > 5 && <button className="text-link" onClick={() => setFilter("people")}>查看全部好友 <Icon name="next" size={15}/></button>}
-                </aside>}
-            </div>}
+            </>}
     </div>;
 }

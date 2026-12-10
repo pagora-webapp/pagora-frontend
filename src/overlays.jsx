@@ -11,6 +11,8 @@ export function ModalHost({modal, close}) {
 export function AuthDialog({afterLogin}) {
     const {session, setSession, closeModal, toast} = useApp();
     const [busy, setBusy] = useState(false);
+    const loginURL = new URL(apiUrl("/auth/frienden/"));
+    loginURL.searchParams.set("next", location.pathname + location.search);
     async function demo() {
         setBusy(true);
         try {
@@ -23,11 +25,14 @@ export function AuthDialog({afterLogin}) {
         finally { setBusy(false); }
     }
     return <>
-        <p className="muted">使用 Frienden 登录后，可以同步书架和笔记。</p>
+        <p className="muted">{session.offline ? "联网后可以登录。" :
+            session.frienden ? "使用 Frienden 同步书架、进度和笔记。" :
+                session.demo ? "在这台设备上体验页间。" : "登录服务暂时不可用。"}</p>
         <div className="dialog-actions">
-            <a className="button primary" href={apiUrl("/auth/frienden/")}>
-                使用 Frienden 登录 <Icon name="arrow" size={17}/></a>
-            {session.demo && <button className="button" disabled={busy} onClick={demo}>本地体验</button>}
+            {session.frienden && !session.offline && <a className="button primary" href={loginURL.href}>
+                使用 Frienden 登录 <Icon name="arrow" size={17}/></a>}
+            {session.demo && !session.offline && <button className={session.frienden ? "button" : "button primary"}
+                disabled={busy} onClick={demo}>本地体验</button>}
         </div>
     </>;
 }
@@ -49,9 +54,9 @@ export function useForm(action) {
 }
 
 export function ImportForm() {
-    const {navigate, closeModal, toast} = useApp();
     const fileInput = useRef(null);
     const [file, setFile] = useState(null);
+    const [imported, setImported] = useState(null);
     const [dragging, setDragging] = useState(false);
     const [fileError, setFileError] = useState("");
     function choose(next) {
@@ -66,11 +71,17 @@ export function ImportForm() {
     const {busy, error, submit} = useForm(async data => {
         if (!file) return;
         data.set("file", file);
-        const {book, duplicate} = await api("/api/books/upload/", {method: "POST", data});
-        closeModal();
-        navigate(`/shelf/?imported=${book.id}`);
-        toast(duplicate ? "这本书已在书架中" : "已加入书架");
+        setImported(await api("/api/books/upload/", {method: "POST", data}));
     });
+    if (imported) return <div className="import-result">
+        <p className="import-status" role="status"><Icon name="check" size={18}/>
+            {imported.duplicate ? "这本书已在书架中" : "导入成功"}</p>
+        <h3>《{imported.book.title}》</h3>
+        <div className="dialog-actions">
+            <Link href={urlFor(imported.book.id)} className="button primary">开始阅读 <Icon name="arrow" size={17}/></Link>
+            <Link href={`/shelf/?view=uploads&imported=${imported.book.id}`} className="button">查看我的上传</Link>
+        </div>
+    </div>;
     return <form className="dialog-form import-form" onSubmit={submit}>
         <div className="import-file" data-dragging={dragging} onDragOver={event => {
             event.preventDefault();
@@ -99,19 +110,6 @@ export function ImportForm() {
         <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy || !file || Boolean(fileError)}>
             {busy ? "正在导入…" : "导入到书架"}</button></div>
     </form>;
-}
-
-export function SearchDialog({books}) {
-    const [query, setQuery] = useState("");
-    const results = books.filter(book => `${book.title} ${book.author}`.toLowerCase().includes(query.trim().toLowerCase()));
-    return <>
-        <label className="search-field"><Icon name="search"/><input type="search" placeholder="输入书名或作者"
-            aria-label="书名或作者" value={query} onChange={event => setQuery(event.target.value)} autoFocus/></label>
-        <div className="search-results">{results.length ? results.map(book =>
-            <Link className="search-result" href={urlFor(book.id)} key={book.id}><Icon name="book" size={19}/>
-                <span><strong>{book.title}</strong><small>{book.author}</small></span><Icon name="arrow" size={17}/></Link>) :
-            <p className="muted">没有匹配的书籍。</p>}</div>
-    </>;
 }
 
 export function NoteEditor({note, save}) {

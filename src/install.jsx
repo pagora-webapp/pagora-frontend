@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import {Icon, useApp} from "./ui";
+import {Icon} from "./ui";
 
 const enabled = import.meta.env.MODE === "pages";
 
@@ -136,7 +136,7 @@ export function UpdateNotice() {
     </aside>;
 }
 
-function InstallGuide() {
+export function InstallGuide() {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
         || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     const android = /Android/i.test(navigator.userAgent);
@@ -155,16 +155,4 @@ function InstallGuide() {
         "确认后，从应用列表打开页间。",
     ];
     return <ol className="install-steps">{steps.map(step => <li key={step}>{step}</li>)}</ol>;
-}
-
-export function InstallNotice() {
-    const {installation, openModal} = useApp();
-    if (!installation.visible) return null;
-    async function install() {
-        if (!await installation.prompt()) openModal("安装页间", <InstallGuide/>);
-    }
-    return <div className="install-notice">
-        <span>把页间加到主屏幕或桌面，随时打开书架。</span>
-        <button className="button" onClick={install}><Icon name="download" size={17}/> 安装页间</button>
-    </div>;
 }

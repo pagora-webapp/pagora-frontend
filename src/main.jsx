@@ -1,19 +1,22 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {api, urlFor} from "./api";
-import {BookTiles, Shelf} from "./bookshelf";
-import {InstallNotice, UpdateNotice, useInstallation} from "./install";
+import {api} from "./api";
+import {Shelf} from "./bookshelf";
+import {Discover} from "./discover";
+import {UpdateNotice, useInstallation} from "./install";
 import {installMobileInteractions} from "./mobile-interactions";
-import {AuthDialog, ImportForm, ModalHost, SearchDialog} from "./overlays";
+import {AuthDialog, ModalHost} from "./overlays";
 import {AccountDrawer} from "./account";
 import {useAppearance, usePageTheme} from "./appearance";
 import {FriendsPage} from "./friends";
 import {Reader, useReaderPreferences} from "./reader";
+import {localReadingPosition} from "./reader-progress";
+import {readerHistory} from "./navigation";
 import {useResource} from "./resource";
 import {SharedContent} from "./sharing";
 import {canUseOffline, libraryPath, loadLibrary, rememberSession, restoreOfflineSession} from "./offline-books";
 import {Toast} from "./surfaces";
-import {AppContext, Avatar, BookCover, Empty, Icon, Link, PageError, message, useApp} from "./ui";
+import {AppContext, Avatar, Icon, Link, PageError, useApp} from "./ui";
 import pagoraLogo from "./assets/pagora-logo.svg";
 import "@fontsource-variable/noto-serif-sc";
 import "./app.css";
@@ -60,13 +63,17 @@ function App() {
         const url = new URL(href, location.origin);
         if (url.origin !== location.origin) return;
         const path = url.pathname + url.search;
-        if (path !== location.pathname + location.search) history[replace ? "replaceState" : "pushState"]({}, "", path);
+        if (path !== location.pathname + location.search) {
+            const changedPage = location.pathname !== url.pathname;
+            const transition = readerHistory(location, url, history.state, replace);
+            history[transition.replace ? "replaceState" : "pushState"](transition.state, "", path);
+            if (changedPage) window.scrollTo(0, 0);
+        }
         closeModal();
         setAccount(null);
         setRoute(path);
     }, [closeModal]);
     const askLogin = useCallback(afterLogin => openModal("登录页间", <AuthDialog afterLogin={afterLogin}/>), [openModal]);
-    const startImport = () => openModal("导入电子书", <ImportForm/>);
     useEffect(installMobileInteractions, []);
     useEffect(() => {
         const pending = new AbortController();
@@ -110,24 +117,21 @@ function App() {
     const shareType = url.searchParams.has("excerpt") ? "excerpt" : url.searchParams.has("book") ? "book" : null;
     const shareId = !section && shareType ? url.searchParams.get(shareType) : null;
     const creditId = shareType === "book" ? url.searchParams.get("share") : null;
+    const readerSource = section === "read" ? history.state?.readerSource : null;
     useEffect(() => {
-        const reading = section === "read";
-        if (!reading) {
-            document.title = "Pagora · 页间";
-            window.scrollTo(0, 0);
-        }
-    }, [section, route]);
+        if (section !== "read") document.title = "Pagora · 页间";
+    }, [section]);
     return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast,
-        startImport, installation, appearance, readerPreferences, openAccount, closeAccount}}>
+        installation, appearance, readerPreferences, openAccount, closeAccount}}>
         <a className="skip" href="#app">进入主要内容</a>
         {session && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
-        <main id="app" tabIndex={-1} aria-busy={!session && !sessionError}>
+        <main id="app" tabIndex={-1} className={section !== "read" && session ? "library-app" : undefined}
+            aria-busy={!session && !sessionError}>
             {sessionError ? <PageError error={sessionError}/> :
                 !session ? <p className="boot">正在打开页间…</p> :
-                section === "read" ? <Reader key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
-                (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"}/> :
-                <LibraryPage key={`${route}:${session.user?.id || ""}`} page={section}
-                    imported={url.searchParams.has("imported") || url.searchParams.has("uploads")}/>}
+                section === "read" ? <Reader key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams} source={readerSource}/> :
+                (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"} view={url.searchParams.get("view")}/> :
+                <LibraryPage key={`${section}:${session.user?.id || ""}`} page={section} params={url.searchParams}/>}
         </main>
         {session && <AccountDrawer section={account}/>}
         {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}:${creditId}`} type={shareType}
@@ -139,13 +143,7 @@ function App() {
 }
 
 function Header({path}) {
-    const {session, openAccount, openModal, toast} = useApp();
-    async function search() {
-        try {
-            const {catalog, featured} = await loadLibrary(session.user?.id, libraryPath, {});
-            openModal("搜索书籍", <SearchDialog books={[...catalog, ...featured]}/>);
-        } catch (error) { toast(message(error)); }
-    }
+    const {session, openAccount} = useApp();
     return <header className="topbar"><div className="top-inner">
         <Link href="/" className="brand" aria-label="页间首页">
             <img className="brand-logo" src={pagoraLogo} width="1024" height="320" alt=""/>
@@ -155,70 +153,26 @@ function Header({path}) {
             <Link key={url} href={url} aria-current={path === url ? "page" : undefined}>
                 <Icon name={glyph} size={18}/><span>{label}</span></Link>)}</nav>
         <div className="top-actions">
-            <button className="icon-button search-top" onClick={search} aria-label="搜索书籍"><Icon name="search" size={22}/></button>
+            {path !== "/" && <Link href="/?search=1" className="icon-button search-top" aria-label="搜索书籍"><Icon name="search" size={21}/></Link>}
             <button className="account icon-button" onClick={() => openAccount()} aria-label="我的账户"
                 aria-haspopup="dialog"><Avatar user={session.user}/></button>
         </div>
     </div></header>;
 }
 
-function LibraryPage({page, imported}) {
+function LibraryPage({page, params}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const load = useCallback((path, options) => loadLibrary(owner, path, options), [owner]);
     const {data, error} = useResource(libraryPath, load);
     if (error) return <PageError error={error}/>;
-    if (!data) return <p className="boot">正在读取书架…</p>;
-    return data.offline || page === "shelf" ? <Shelf library={data} imported={imported}/> : <Discover library={data}/>;
-}
-
-function Discover({library}) {
-    const hero = library.featured.find(book => book.cover === "sage") || library.featured[0];
-    const reading = library.shelf.filter(book => book.progress && !book.progress.finished);
-    const inProgress = reading[0];
-    const selection = library.featured.filter(book => book.id !== hero?.id);
-    const publicBooks = library.catalog.filter(book => book.visibility === "public");
-    const displayBook = inProgress || hero || publicBooks[0];
-    const {data} = useResource("/api/feed/");
-    const editorial = data?.notes.filter(item => item.user.name === "页间编辑部") || [];
-    const note = editorial.find(item => item.book.id === hero?.id) || editorial[0] || data?.notes[0];
-    return <div className="page">
-        <section className={`hero-grid${note ? "" : " hero-grid-single"}`} aria-label="发现书籍">
-            <div className="hero">
-                <div className="hero-copy">
-                    <p className="hero-kicker"><span/>共读图书馆</p>
-                    <h1>在字里行间，<br/>与思想相遇。</h1>
-                    <p className="hero-en" lang="en">Meet between the lines.</p>
-                    {displayBook && <Link className="button primary" href={urlFor(displayBook.id)}>
-                        {inProgress ? "继续阅读" : "翻开第一本书"} <Icon name="arrow" size={18}/></Link>}
-                </div>
-                {displayBook && <Link href={urlFor(displayBook.id)} className="hero-art" aria-label={`阅读${displayBook.title}`}>
-                    <span className="hero-halo"/><span className="hero-fold"/><span className="hero-rings"/>
-                    <BookCover book={displayBook} extra="hero-cover"/></Link>}
-            </div>
-            {note && <aside className="editor-note" aria-label="页间笔记">
-                <div className="editor-label"><Icon name="quote" size={25}/><span>页间摘记</span></div>
-                <blockquote>“{note.quote || note.body}”</blockquote>
-                <p>《{note.book.title}》 <span>·</span> {note.user.name}</p>
-                <Link href={urlFor(note.book.id, note.chapter, note.start, note.id)} className="text-link">
-                    读这一段 <Icon name="arrow" size={17}/></Link>
-            </aside>}
-        </section>
-        <InstallNotice/>
-        {!!library.featured.length && <section className="book-section"><div className="section-head"><div><h2>页间选读</h2>
-            <p>从一篇短读开始，看看这一页留下了什么。</p></div>
-            <Link className="text-link" href="/shelf/">我的书架 <Icon name="arrow" size={17}/></Link></div>
-            <BookTiles books={selection.length ? selection : library.featured}/>
-        </section>}
-        {!!publicBooks.length && <section className="book-section">
-            <div className="section-head"><h2>读者公开书籍</h2></div><BookTiles books={publicBooks}/>
-        </section>}
-        {!!reading.length && <section className="book-section shelf-preview">
-            <div className="section-head"><h2>接着读</h2><Link className="text-link" href="/shelf/">
-                全部书籍 <Icon name="arrow" size={17}/></Link></div><BookTiles books={reading.slice(0, 4)}/>
-        </section>}
-        <footer>Pagora · 页间</footer>
-    </div>;
+    if (!data) return <p className="boot" role="status">正在读取书籍…</p>;
+    const library = {...data, shelf: data.shelf.map(book => ({...book,
+        progress: localReadingPosition(owner, book.id, book.progress)}))};
+    const view = params.get("view") || (params.has("imported") || params.has("uploads") ? "uploads" : null);
+    return page === "shelf" ?
+        <Shelf library={library} view={view} imported={params.get("imported")}/> :
+        <Discover library={library} params={params}/>;
 }
 
 createRoot(document.getElementById("root")).render(<App/>);

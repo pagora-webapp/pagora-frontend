@@ -5,7 +5,7 @@ import {twoPageQuery} from "./reader-spread";
 import {ReadingContents} from "./reader-toc";
 import {useResource} from "./resource";
 import {BottomSheet, Drawer} from "./surfaces";
-import {Icon, Link, message, useApp} from "./ui";
+import {Icon, message, useApp} from "./ui";
 
 function useWideReader() {
     const [wide, setWide] = useState(() => matchMedia(twoPageQuery).matches);
@@ -18,25 +18,17 @@ function useWideReader() {
     return wide;
 }
 
-function ReaderMenu({open, search, bookmark, shareBook, listen, turn, canGoBack, canGoForward}) {
+function ReaderMenu({book, open, search, bookmark, shareBook, toggleShelf, toggleFinished, shelfDisabled}) {
     const items = [
-        ["list", "目录", () => open("toc")], ["note", "读者笔记", () => open("notes")], ["settings", "阅读设置", () => open("settings")],
-        ["search", "搜索书内", search], ["bookmark", "添加书签", bookmark], ["share", "分享书籍", shareBook],
+        ["search", "搜索书内", search], ["note", "笔记与书签", () => open("notes")],
+        ["bookmark", "添加书签", bookmark], ["share", "分享书籍", shareBook],
+        ["shelf", book.saved ? "移出书架" : "加入书架", toggleShelf, shelfDisabled],
+        ...(toggleFinished ? [["check", book.progress?.finished ? "移回在读" : "标记读完", toggleFinished, shelfDisabled]] : []),
     ];
-    return <>
-        <div className="reader-actions">{items.map(([icon, label, action]) =>
-            <button key={icon} type="button" onClick={action}><Icon name={icon} size={22}/>{label}</button>)}</div>
-        <div className="reader-menu-links">
-            <Link href="/shelf/" className="link-button"><Icon name="back" size={16}/> 书架</Link>
-            <button type="button" className="link-button" onClick={listen}><Icon name="headphones" size={17}/> 听书</button>
-            <div>
-                <button type="button" className="icon-button" aria-label="上一页" disabled={!canGoBack} onClick={() => turn(-1)}>
-                    <Icon name="prev" size={19}/></button>
-                <button type="button" className="icon-button" aria-label="下一页" disabled={!canGoForward} onClick={() => turn(1)}>
-                    <Icon name="next" size={19}/></button>
-            </div>
-        </div>
-    </>;
+    return <div className="reader-actions">{items.map(([icon, label, action, disabled]) =>
+        <button key={icon} type="button" onClick={action} disabled={disabled}>
+            <Icon name={icon} size={19}/>{label}<Icon name="next" size={15}/>
+        </button>)}</div>;
 }
 
 function ReaderSettings({settings, update}) {
@@ -99,7 +91,7 @@ function NotesPanel({path, chapter, rows, spotlight, refresh, revision, bookmark
     </div>;
 }
 
-const titles = {menu: "阅读菜单", toc: "目录", notes: "读者笔记", settings: "阅读设置", discussion: "句子点评"};
+const titles = {menu: "阅读操作", toc: "目录", notes: "笔记与书签", settings: "阅读设置", discussion: "句子点评"};
 
 export function ReaderPanels({panel, open, close, book, toc, activePath, chapterCount, settings, update, notes, discussion, tools}) {
     const wide = useWideReader();
@@ -107,7 +99,7 @@ export function ReaderPanels({panel, open, close, book, toc, activePath, chapter
     const Surface = wide && panel !== "menu" ? Drawer : BottomSheet;
     return <Surface key={panel} title={titles[panel]} close={close} side={panel === "toc" ? "start" : "end"}
         className={panel === "discussion" ? "passage-drawer" : ""}>
-        {panel === "menu" && <ReaderMenu open={open} {...tools}/>}
+        {panel === "menu" && <ReaderMenu book={book} open={open} {...tools}/>}
         {panel === "settings" && <ReaderSettings settings={settings} update={update}/>}
         {panel === "toc" && <div className="reader-toc">
             <div className="toc-heading"><span>{book.title}</span><span>{chapterCount} 节</span></div>
