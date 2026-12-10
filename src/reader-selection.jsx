@@ -191,7 +191,8 @@ export function useReaderSelection(content, viewport) {
 }
 
 const actions = [
-    ["copy", "copy", "复制"], ["highlight", "note", "划线"], ["note", "feed", "写想法"], ["share", "share", "分享书摘"],
+    ["copy", "copy", "复制"], ["highlight", "note", "划线"], ["note", "feed", "写想法"],
+    ["share", "share", "分享书摘"], ["listen", "headphones", "从这里听"],
 ];
 
 export function SelectionToolbar({controls, onSelect}) {
@@ -199,7 +200,7 @@ export function SelectionToolbar({controls, onSelect}) {
     if (!selection) return null;
     const {boxes, handles, native} = selection;
     const first = boxes[0], last = boxes.at(-1);
-    const below = first.top < 85 && last.bottom + 80 < innerHeight;
+    const below = first.top < 85 && last.bottom + 92 < innerHeight;
     const box = below ? last : first;
     return <div className="reader-selection" data-dragging={dragging}>
         {!native && <div className="selection-highlights" aria-hidden="true">
@@ -212,7 +213,7 @@ export function SelectionToolbar({controls, onSelect}) {
             onPointerDown={event => startDrag(event, edge)} onPointerMove={moveDrag} onPointerUp={endDrag}
             onLostPointerCapture={endDrag} onPointerCancel={endDrag} onKeyDown={event => adjustKey(event, edge)}/>)}
         <div className="selection-toolbar" role="group" aria-label="所选正文" data-below={below}
-            style={{"--selection-x": `${box.left + box.width / 2}px`, top: below ? box.bottom + 26 : Math.max(53, box.top - 9)}}>
+            style={{"--selection-x": `${box.left + box.width / 2}px`, top: below ? box.bottom + 26 : Math.max(62, box.top - 9)}}>
             {actions.map(([kind, icon, label]) => <button key={kind} type="button"
                 onPointerDown={event => { if (event.pointerType === "mouse") event.preventDefault(); }}
                 onClick={() => { clear(); onSelect(selection, kind); }}><Icon name={icon} size={17}/> {label}</button>)}

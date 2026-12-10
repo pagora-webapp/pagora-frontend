@@ -1,5 +1,7 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {api, urlFor} from "./api";
+import {useAudiobook} from "./audiobook";
+import {AudiobookDock, AudiobookSheet} from "./audiobook-player";
 import {NoteEditor} from "./overlays";
 import {BookSearch} from "./reader-book-actions";
 import {cacheBook, loadBook, openChapter, peekBook, peekChapter, updateChapterNotes} from "./offline-books";
@@ -54,12 +56,18 @@ export function Reader({bookId, params}) {
     const turn = useSpreadTurn(turnHost);
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在打开电子书…</p>;
+    return <ReadingBook {...{path, bookId, owner, params, data, turn, turnHost}}/>;
+}
+
+function ReadingBook({path, bookId, owner, params, data, turn, turnHost}) {
+    const audiobook = useAudiobook(path, data.book, owner);
     const {chapters} = data;
-    const book = {...data.book, progress: localReadingPosition(owner, bookId, data.book.progress)};
-    const readable = chapters.filter(row => !row.navigation);
-    const toc = data.toc?.length ? data.toc : readable.map(row => ({
+    const book = useMemo(() => ({...data.book, progress: localReadingPosition(owner, bookId, data.book.progress)}),
+        [data.book, owner, bookId, params]);
+    const readable = useMemo(() => chapters.filter(row => !row.navigation), [chapters]);
+    const toc = useMemo(() => data.toc?.length ? data.toc : readable.map(row => ({
         title: row.title, chapter: row.number, offset: 0, children: [],
-    }));
+    })), [data.toc, readable]);
     const requested = queryNumber(params, "c", book.progress?.chapter ?? null);
     const chapter = chapters.find(row => row.number === requested);
     const useRequested = chapter && (!chapter.navigation || params.has("at") || params.has("note"));
@@ -69,12 +77,13 @@ export function Reader({bookId, params}) {
     const startOffset = !useRequested && chapterNo === start?.chapter ? start.offset : 0;
     return <>
         <ReadingChapter key={params.toString()} path={path} book={book} chapters={readable} toc={toc} chapterNo={chapterNo}
-            data={data} params={params} startOffset={startOffset} turn={turn}/>
+            data={data} params={params} startOffset={startOffset} turn={turn} audiobook={audiobook}/>
+        <audio {...audiobook.audioProps}/>
         <div ref={turnHost} aria-hidden="true"/>
     </>;
 }
 
-function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, data: bookData}) {
+function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffset, turn, audiobook, data: bookData}) {
     const {session} = useApp();
     const owner = session.user?.id;
     const chapterPath = path + `chapters/${chapterNo}/`;
@@ -100,10 +109,10 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, startOffs
     if (error) return <PageError error={error}/>;
     if (!data) return <p className="boot">正在读取正文…</p>;
     return <ReadingView path={path} book={book} chapters={chapters} toc={toc} chapter={data}
-        params={params} startOffset={startOffset} turn={turn}/>;
+        params={params} startOffset={startOffset} turn={turn} audiobook={audiobook}/>;
 }
 
-function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn}) {
+function ReadingView({path, book, chapters, toc, chapter, params, startOffset, turn, audiobook}) {
     const {session, askLogin, openModal, navigate, toast, readerPreferences} = useApp();
     const {settings, theme, update: updateSettings} = readerPreferences;
     const [annotations, setAnnotations] = useState({rows: chapter.notes, marks: chapter.marks});
@@ -112,6 +121,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const spotlight = queryNumber(params, "note", null);
     const [panel, setPanel] = useState(() => spotlight === null ? null : "notes");
     const [passage, setPassage] = useState(null);
+    const [showAudio, setShowAudio] = useState(false);
     const viewport = useRef(null), columns = useRef(null), content = useRef(null);
 
     const chapterIndex = chapters.findIndex(row => row.number === chapter.number);
@@ -138,6 +148,17 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     const leading = chapter.headings?.[0];
     const sourceTitle = leading?.start === 0 ? Array.from(chapter.text).slice(0, leading.end).join("").trim() : "";
     const sectionContext = parent.title && parent.title !== sourceTitle && parent.title !== chapter.title ? parent.title : "";
+
+    const listeningOffset = audiobook.track?.hasTiming && audiobook.position?.chapter === chapter.number ?
+        audiobook.position.offset : null;
+
+    useLayoutEffect(() => {
+        if (listeningOffset === null) return;
+        const paragraph = [...(content.current?.querySelectorAll(".reader-paragraph") ?? [])]
+            .findLast(item => Number(item.dataset.offset) <= listeningOffset);
+        if (paragraph) paragraph.dataset.listening = "";
+        return () => { if (paragraph) delete paragraph.dataset.listening; };
+    }, [listeningOffset, chapter, annotations, settings.cornerQuotes]);
 
     useLayoutEffect(() => {
         window.scrollTo(0, 0);
@@ -204,6 +225,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
     }
 
     async function selectedAction({start, end, quote}, kind) {
+        if (kind === "listen") return openAudio(start, "selection");
         if (kind === "copy") {
             try {
                 await navigator.clipboard.writeText(quote);
@@ -246,7 +268,24 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         openModal("分享书籍", <ShareBookForm book={book}/>);
     }
 
+    function openAudio(offset, from = "page") {
+        if (!session.user) {
+            closePanel();
+            return askLogin();
+        }
+        if (offset !== undefined) {
+            if (chapter.offline || session.offline || !navigator.onLine) return toast("联网后可以听书");
+            if (!chapters.some(row => row.number === chapter.number) || !textLength) return toast("此页没有可朗读的正文");
+            audiobook.open({chapter: chapter.number, offset: Math.max(0, Math.min(offset, textLength - 1)), from});
+        } else if (!audiobook.catalog) {
+            audiobook.loadVoices();
+        }
+        closePanel();
+        setShowAudio(true);
+    }
+
     const tools = {
+        listen: () => openAudio(visibleOffset),
         search: () => { closePanel(); openModal("搜索书内", <BookSearch path={path} bookId={book.id}/>); },
         bookmark: () => { closePanel(); bookmark(); },
         shareBook,
@@ -260,11 +299,15 @@ function ReadingView({path, book, chapters, toc, chapter, params, startOffset, t
         <ReadingSpread book={book} chapter={chapter} toc={toc} sectionContext={sectionContext} leadWithSourceHeading={Boolean(sourceTitle)}
             status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
             path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
-            select={selectedAction} previous={previous} next={next}/>
+            select={selectedAction} previous={previous} next={next} listeningActive={audiobook.state !== "idle"}
+            listening={<AudiobookDock player={audiobook} onOpen={audiobook.state === "idle" ? tools.listen : () => openAudio()}/>}/>
         <ReaderPanels panel={panel} open={setPanel} close={closePanel} book={book} toc={toc} activePath={activePath}
             chapterCount={chapters.length} settings={settings} update={updateSettings} tools={tools}
             discussion={passage && {path, chapter: chapter.number, selection: passage, revision, refresh: refreshNotes, select: selectedAction,
                 offline: chapter.offline || session.offline}}
             notes={{path, chapter: chapter.number, rows, spotlight, refresh: refreshNotes, revision, bookmark}}/>
+        {showAudio && <AudiobookSheet player={audiobook} book={book} chapter={chapter} chapters={chapters}
+            wide={breadth === 2} close={() => setShowAudio(false)}
+            navigateTo={position => navigate(urlFor(book.id, position.chapter, position.offset))}/>}
     </div>;
 }

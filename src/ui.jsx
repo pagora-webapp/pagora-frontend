@@ -34,6 +34,11 @@ const glyphs = {
     copy: (<><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></>),
     share: (<><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2"/></>),
     refresh: (<><path d="M20 6v5h-5M4 18v-5h5M5.9 8a7 7 0 0 1 11.5-2L20 9M4 15l2.6 3A7 7 0 0 0 18 16"/></>),
+    headphones: (<><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="4" y="13" width="4" height="7" rx="1.5"/><rect x="16" y="13" width="4" height="7" rx="1.5"/></>),
+    play: <path d="m8 5 12 7-12 7Z"/>,
+    pause: <path d="M9 5v14m6-14v14"/>,
+    replay: <path d="M4 11a8 8 0 1 1 2.5 6M4 11V5m0 6h6"/>,
+    forward: <path d="M20 11a8 8 0 1 0-2.5 6M20 11V5m0 6h-6"/>,
 };
 
 export function Icon({name, size = 20}) {

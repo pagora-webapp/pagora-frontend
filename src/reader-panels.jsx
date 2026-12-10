@@ -18,7 +18,7 @@ function useWideReader() {
     return wide;
 }
 
-function ReaderMenu({open, search, bookmark, shareBook, turn, canGoBack, canGoForward}) {
+function ReaderMenu({open, search, bookmark, shareBook, listen, turn, canGoBack, canGoForward}) {
     const items = [
         ["list", "目录", () => open("toc")], ["note", "读者笔记", () => open("notes")], ["settings", "阅读设置", () => open("settings")],
         ["search", "搜索书内", search], ["bookmark", "添加书签", bookmark], ["share", "分享书籍", shareBook],
@@ -28,6 +28,7 @@ function ReaderMenu({open, search, bookmark, shareBook, turn, canGoBack, canGoFo
             <button key={icon} type="button" onClick={action}><Icon name={icon} size={22}/>{label}</button>)}</div>
         <div className="reader-menu-links">
             <Link href="/shelf/" className="link-button"><Icon name="back" size={16}/> 书架</Link>
+            <button type="button" className="link-button" onClick={listen}><Icon name="headphones" size={17}/> 听书</button>
             <div>
                 <button type="button" className="icon-button" aria-label="上一页" disabled={!canGoBack} onClick={() => turn(-1)}>
                     <Icon name="prev" size={19}/></button>

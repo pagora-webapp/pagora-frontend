@@ -99,10 +99,11 @@ function usePageInteraction(flip, showMenu, controls) {
     return gestures;
 }
 
-function Folio({page, total, breadth, ready, showMenu}) {
+function Folio({page, total, breadth, ready, showMenu, listening}) {
     const last = Math.min(page + breadth, total);
     const current = last === page + 1 ? String(last) : `${page + 1}–${last}`;
     return <footer className="reader-folio">
+        <div className="reader-folio-listening">{listening}</div>
         <span className="reader-page-counter" aria-hidden="true">{ready && `${current} / ${total}`}</span>
         <span className="reader-page-announcement" role="status">{ready && `本节第 ${current} 页，共 ${total} 页`}</span>
         <button type="button" className="icon-button reader-menu-trigger" aria-label="阅读菜单"
@@ -111,14 +112,15 @@ function Folio({page, total, breadth, ready, showMenu}) {
 }
 
 export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourceHeading, status,
-    viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next}) {
+    viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
+    listening, listeningActive}) {
     const {page, total, breadth, ready} = status;
     const selection = useReaderSelection(content, viewport);
     const gestures = usePageInteraction(flip, showMenu, selection);
     const {clear} = selection;
     const canGoBack = ready && (previous || page > 0);
     const canGoForward = ready && (next || page + breadth < total);
-    return <div className="reading-frame">
+    return <div className="reading-frame" data-listening={listeningActive}>
         <header className="reader-running-head">{book.title}</header>
         <article className="reading-paper" aria-busy={!ready}>
             <button type="button" className="reader-turn reader-turn-previous icon-button" aria-label="上一页"
@@ -139,7 +141,7 @@ export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourc
             <button type="button" className="reader-turn reader-turn-next icon-button" aria-label="下一页"
                 disabled={!canGoForward} onClick={() => { clear(); flip(1); }}><Icon name="next" size={22}/></button>
         </article>
-        <Folio {...status} showMenu={showMenu}/>
+        <Folio {...status} showMenu={showMenu} listening={listening}/>
         <SelectionToolbar controls={selection} onSelect={select}/>
     </div>;
 }
