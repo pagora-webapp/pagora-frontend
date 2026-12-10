@@ -20,7 +20,7 @@ self.addEventListener("activate", event => {
 
 async function shellFallback(path) {
     const cache = await caches.open(CACHE);
-    const app = /^\/(?:index\.html|(?:shelf|friends|feed)\/?|read\/[a-f\d-]+\/?)?$/i.test(path);
+    const app = /^\/(?:index\.html|(?:shelf|friends|feed)\/?|(?:read|books)\/[a-f\d-]+\/?)?$/i.test(path);
     return (await cache.match(app ? SHELL : OFFLINE)) || Response.error();
 }
 

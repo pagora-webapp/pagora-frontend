@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {urlFor} from "./api";
+import {bookURL} from "./api";
 import {viewLink} from "./navigation";
 import {useResource} from "./resource";
 import {Avatar, BookCover, Empty, Icon, Link, message, useApp} from "./ui";
@@ -10,14 +10,11 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
 
 function ReadingActivity({entry, friend}) {
     const {book, progress} = entry;
-    const place = progress && (entry.finished ? "已读完" : [
-        progress.chapterTitle || `第 ${progress.chapter + 1} 节`,
-        progress.page ? `第 ${progress.page} 页` : null,
-    ].filter(Boolean).join(" · "));
+    const place = Number.isInteger(progress?.percentage) ? `已读 ${progress.percentage}%` : null;
     return <article className="friend-reading">
         <div className="friend-byline"><Avatar user={friend} size="small"/><strong>{friend.name}</strong>
             {entry.readingAt && <time dateTime={entry.readingAt}>{dateFormat.format(new Date(entry.readingAt))}</time>}</div>
-        <Link href={urlFor(book.id)} className="friend-book">
+        <Link href={bookURL(book.id)} className="friend-book">
             <BookCover book={book}/>
             <div><h2>{book.title}</h2><p className="muted">{book.author}</p>
                 {place && <p className="friend-position"><Icon name="bookmark" size={16}/>{place}</p>}</div>
@@ -36,6 +33,7 @@ export function FriendsPage({view}) {
     const canLogin = session.frienden || session.demo;
     const hasConnections = data?.spaces.some(space => space.status === "connected");
     const needsAttention = data?.available && data.spaces.some(space => space.status !== "connected");
+    const spaceNames = new Map(data?.spaces.map(space => [space.space, space.name || space.space]));
     const activity = data?.activity.filter(item => filter !== "together" || item.sameBook);
     const friends = new Map(data?.friends.map(friend => [friend.id, friend]));
     const people = data?.friends ?? [];
@@ -61,7 +59,7 @@ export function FriendsPage({view}) {
                         </Empty> :
                     filter === "people" ? people.length ? <ul className="friends-roster">{people.map(friend =>
                         <li key={friend.id}><Avatar user={friend}/><div><strong>{friend.name}</strong>
-                            <p className="muted">{friend.spaces.join(" · ")}</p></div></li>)}</ul> :
+                            <p className="muted">{friend.spaces.map(slug => spaceNames.get(slug) || slug).join(" · ")}</p></div></li>)}</ul> :
                         <Empty icon="users" title="暂无使用页间的好友"/> :
                         activity.length ? activity.map(entry => <ReadingActivity key={`${entry.reader}:${entry.book.id}`}
                             entry={entry} friend={friends.get(entry.reader) || {name: "页间读者"}}/>) :

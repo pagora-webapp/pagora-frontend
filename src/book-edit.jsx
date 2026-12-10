@@ -1,10 +1,17 @@
-import {useState} from "react";
+import {useId, useState} from "react";
 import {api} from "./api";
+import {Choices} from "./controls";
 import {useForm} from "./overlays";
 import {useApp} from "./ui";
 
+const visibilityOptions = [
+    {value: "private", label: "私密", description: "仅你可以在线阅读。"},
+    {value: "public", label: "公开", description: "书籍出现在发现页，访客也可以在线阅读。"},
+];
+
 export function BookEditForm({book, update}) {
     const {closeModal, toast} = useApp();
+    const visibilityLabel = useId();
     const [fields, setFields] = useState({title: book.title, author: book.author, visibility: book.visibility});
     const changes = Object.fromEntries(Object.entries(fields)
         .map(([key, value]) => [key, value.trim()])
@@ -21,10 +28,9 @@ export function BookEditForm({book, update}) {
         <label>作者<input name="author" value={fields.author} maxLength={120} placeholder="佚名" disabled={busy}
             onChange={event => setFields({...fields, author: event.target.value})}/></label>
         <fieldset>
-            <legend className="book-privacy-label">谁可以阅读</legend>
-            {[['private', '私密', '仅你可以在线阅读。'], ['public', '公开', '书籍出现在发现页，访客也可以在线阅读。']].map(([id, label, detail]) =>
-                <label key={id}><input type="radio" name="visibility" value={id} checked={fields.visibility === id}
-                    disabled={busy} onChange={() => setFields({...fields, visibility: id})}/><span>{label}<small>{detail}</small></span></label>)}
+            <legend className="book-privacy-label" id={visibilityLabel}>谁可以阅读</legend>
+            <Choices className="book-visibility" labelledBy={visibilityLabel} options={visibilityOptions}
+                value={fields.visibility} disabled={busy} onChange={visibility => setFields({...fields, visibility})}/>
         </fieldset>
         <p className="form-error" role="alert">{error}</p>
         <div className="dialog-actions"><button type="submit" className="button primary"

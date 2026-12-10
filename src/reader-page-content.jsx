@@ -2,6 +2,7 @@ import {Fragment, memo, useEffect, useRef, useState} from "react";
 import {apiUrl} from "./api";
 import {offlineImage} from "./offline-books";
 import {asCornerQuotes, offsetAtPoint, sentenceAt} from "./reader-text";
+import {locateEntry} from "./reader-toc";
 
 function Illustration({image, index, path, owner, viewport, ready, offline}) {
     const figure = useRef(null);
@@ -69,8 +70,8 @@ function sectionsOf(text, letters, headings, toc, chapter) {
     });
 }
 
-export const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes, marks, showMarks, cornerQuotes, focus,
-    contentRef, path, owner, viewport, ready}) {
+const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes = [], marks, showMarks, cornerQuotes, focus,
+    contentRef, path, owner, viewport, ready, measuring}) {
     const {text, headings = [], images} = chapter;
     const display = cornerQuotes ? asCornerQuotes(text) : text;
     const letters = Array.from(display);
@@ -78,7 +79,7 @@ export const PageText = memo(function PageText({chapter, toc, leadWithSourceHead
         notes.filter(note => (showMarks || note.own) && note.end > note.start).map(note => [note.start, note.end]);
     let nextImage = 0;
     const paragraphs = sectionsOf(text, letters, headings, toc, chapter.number);
-    return <div className="chapter-text" id="chapter-text" ref={contentRef}>{paragraphs.map(({start, end, separator, pageBreak}, index) => {
+    return <div className="chapter-text" id={measuring ? undefined : "chapter-text"} ref={contentRef}>{paragraphs.map(({start, end, separator, pageBreak}, index) => {
         const positions = new Map();
         while (images[nextImage] && (images[nextImage].offset < end || index === paragraphs.length - 1)) {
             const image = images[nextImage];
@@ -123,4 +124,19 @@ export const PageText = memo(function PageText({chapter, toc, leadWithSourceHead
         return <Tag key={index} data-level={heading?.level} data-page-break={pageBreak || undefined}
             className={`reader-paragraph${heading ? " reader-source-heading" : ""}`} data-offset={start}>{pieces}</Tag>;
     })}</div>;
+});
+
+export const ChapterColumns = memo(function ChapterColumns({columnsRef, chapter, toc, ...props}) {
+    const path = locateEntry(toc, chapter.number, 0)?.path ?? [];
+    const parent = path.slice(0, -1).reduce((item, index) => item.children[index], {children: toc});
+    const leading = chapter.headings?.[0];
+    const sourceTitle = leading?.start === 0 ? Array.from(chapter.text).slice(0, leading.end).join("").trim() : "";
+    const context = parent.title && parent.title !== sourceTitle && parent.title !== chapter.title ? parent.title : "";
+    return <div className="reader-page-columns" ref={columnsRef}>
+        {chapter.text && <header className={sourceTitle ? "chapter-header-compact" : undefined}>
+            {context && <p className="chapter-context">{context}</p>}
+            {!sourceTitle && <h1>{chapter.title}</h1>}
+        </header>}
+        <PageText chapter={chapter} toc={toc} leadWithSourceHeading={Boolean(sourceTitle)} {...props}/>
+    </div>;
 });

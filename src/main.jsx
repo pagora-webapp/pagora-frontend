@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api} from "./api";
+import {BookLaunch} from "./book-launch";
 import {Shelf} from "./bookshelf";
 import {Discover} from "./discover";
 import {UpdateNotice, useInstallation} from "./install";
@@ -28,9 +29,10 @@ const authMessages = {
     failed: "授权未完成，请重新登录。",
     provider: "暂时无法连接 Frienden，请稍后再试。",
     phone: "请先在 Frienden 验证手机号，再重新授权。",
+    frienden_scope: "Frienden 授权缺少必要权限，请重新授权四项权限。",
     conflict: "空间未绑定。请选择使用同一已验证手机号的 Frienden 账号。",
     linked: "已连接 Frienden 空间。",
-    frienden_sync: "已登录页间，好友绑定暂未确认，可到账户重新连接。",
+    frienden_sync: "好友绑定暂未确认，请在「好友与空间」重新绑定。",
 };
 
 function App() {
@@ -73,7 +75,7 @@ function App() {
         setAccount(null);
         setRoute(path);
     }, [closeModal]);
-    const askLogin = useCallback(afterLogin => openModal("登录页间", <AuthDialog afterLogin={afterLogin}/>), [openModal]);
+    const askLogin = useCallback((afterLogin, next) => openModal("登录页间", <AuthDialog afterLogin={afterLogin} next={next}/>), [openModal]);
     useEffect(installMobileInteractions, []);
     useEffect(() => {
         const pending = new AbortController();
@@ -119,7 +121,7 @@ function App() {
     const creditId = shareType === "book" ? url.searchParams.get("share") : null;
     const readerSource = section === "read" ? history.state?.readerSource : null;
     useEffect(() => {
-        if (section !== "read") document.title = "Pagora · 页间";
+        if (section !== "read" && section !== "books") document.title = "Pagora · 页间";
     }, [section]);
     return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast,
         installation, appearance, readerPreferences, openAccount, closeAccount}}>
@@ -127,9 +129,16 @@ function App() {
         {session && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
         <main id="app" tabIndex={-1} className={section !== "read" && session ? "library-app" : undefined}
             aria-busy={!session && !sessionError}>
+            {session?.user && !session.user.demo && session.friendenRebindRequired && !session.offline && section !== "read" &&
+                <div className="page frienden-rebind-banner">
+                <p>Frienden 权限已更新。重新绑定空间后可恢复好友同步。</p>
+                <button type="button" className="text-link" onClick={() => openAccount("frienden")}>
+                    重新绑定 <Icon name="next" size={16}/></button>
+            </div>}
             {sessionError ? <PageError error={sessionError}/> :
                 !session ? <p className="boot">正在打开页间…</p> :
                 section === "read" ? <Reader key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams} source={readerSource}/> :
+                section === "books" ? <BookLaunch key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
                 (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"} view={url.searchParams.get("view")}/> :
                 <LibraryPage key={`${section}:${session.user?.id || ""}`} page={section} params={url.searchParams}/>}
         </main>

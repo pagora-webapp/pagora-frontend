@@ -1,5 +1,5 @@
 import {useRef, useState} from "react";
-import {api, urlFor} from "./api";
+import {api, bookURL, urlFor} from "./api";
 import {useResource} from "./resource";
 import {asCornerQuotes} from "./reader-text";
 import {Modal} from "./surfaces";
@@ -149,7 +149,7 @@ export function SharedContent({type, id, creditId, close}) {
                     {isExcerpt ? data.location &&
                         <Link className="button primary" href={urlFor(data.location.book, data.location.chapter, data.location.start)}>
                             打开原文 <Icon name="arrow" size={17}/></Link> :
-                        <Link className="button primary" href={urlFor(book.id)}>打开阅读 <Icon name="arrow" size={17}/></Link>}
+                        <Link className="button primary" href={bookURL(book.id)}>查看书籍 <Icon name="arrow" size={17}/></Link>}
                 </div>
                 {revokeError && <p className="form-error" role="alert">{revokeError}</p>}
             </div>}

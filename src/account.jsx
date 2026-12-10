@@ -1,5 +1,6 @@
-import {useState} from "react";
+import {useId, useState} from "react";
 import {api} from "./api";
+import {Choices, Toggle} from "./controls";
 import {AuthDialog, ImportForm} from "./overlays";
 import {InstallGuide} from "./install";
 import {rememberSession} from "./offline-books";
@@ -9,14 +10,23 @@ import {Drawer} from "./surfaces";
 import {Avatar, Icon, Link, message, useApp} from "./ui";
 
 const statusLabels = {
-    connected: "已连接", expired: "需要重新连接", permission: "等待好友权限开通", unavailable: "暂时无法同步",
+    connected: "好友已同步", rebind: "需要重新绑定", expired: "需要重新连接", permission: "好友权限待开通", unavailable: "暂时无法同步",
 };
 
+function SpaceIcon({name, url}) {
+    const [failed, setFailed] = useState(null);
+    return <span className="friend-space-icon" aria-hidden="true">{url && url !== failed ?
+        <img src={url} alt="" referrerPolicy="no-referrer" onError={() => setFailed(url)}/> :
+        name ? Array.from(name)[0] : <Icon name="globe" size={22}/>}</span>;
+}
+
 function FriendenSettings() {
-    const {toast} = useApp();
+    const {setSession, toast} = useApp();
     const [revision, setRevision] = useState(0);
     const [working, setWorking] = useState(false);
+    const [saving, setSaving] = useState(false);
     const [shared, setShared] = useState(null);
+    const [removing, setRemoving] = useState(null);
     const {data, error} = useResource(`/api/frienden/spaces/?r=${revision}`);
     const reload = () => setRevision(value => value + 1);
 
@@ -25,7 +35,14 @@ function FriendenSettings() {
         try {
             const result = await api("/api/frienden/spaces/", {method, data: {identity}});
             if (method === "POST") window.location.assign(result.url);
-            else reload();
+            else {
+                if (typeof result.rebindRequired === "boolean") {
+                    setSession(current => ({...current, friendenRebindRequired: result.rebindRequired}));
+                }
+                setRemoving(null);
+                reload();
+                toast("空间已解除绑定");
+            }
         } catch (failure) {
             toast(message(failure));
         } finally {
@@ -34,48 +51,77 @@ function FriendenSettings() {
     }
 
     async function shareReading(enabled) {
-        setWorking(true);
+        const previous = shared;
+        setShared(enabled);
+        setSaving(true);
         try {
             const result = await api("/api/friends/sharing/", {method: "PATCH", data: {shareReading: enabled}});
             setShared(result.shareReading);
         } catch (failure) {
+            setShared(previous);
             toast(message(failure));
         } finally {
-            setWorking(false);
+            setSaving(false);
         }
     }
 
-    return <section className="account-section" aria-label="Frienden 空间">
-        {error ? <p className="muted">暂时无法读取空间。 <button className="link-button" onClick={reload}>重试</button></p> :
-            !data ? <p className="muted" role="status">正在读取空间…</p> : <>
-                {data.spaces.length ? <ul className="friend-spaces">{data.spaces.map(space => <li key={space.id}>
-                    <div><strong>{space.space}</strong><p className="muted">{space.nickname} · {statusLabels[space.status]}</p></div>
-                    <div className="friend-space-actions">
-                        {space.status === "unavailable" && <button className="text-link" disabled={working} onClick={reload}>重试</button>}
-                        {space.status === "expired" && data.available && <button className="text-link" disabled={working}
-                            onClick={() => changeSpace("POST", space.id)}>重新连接</button>}
-                        {data.spaces.length > 1 && <button className="text-link" disabled={working}
-                            onClick={() => changeSpace("DELETE", space.id)} aria-label={`移除 ${space.space} 空间`}>移除</button>}
-                    </div>
-                </li>)}</ul> : <p className="muted">绑定使用同一已验证手机号的空间，可以找到也在用页间的好友。</p>}
-                {data.available && <button className="button" disabled={working} onClick={() => changeSpace("POST")}>
-                    <Icon name="plus" size={17}/> 绑定空间</button>}
-                {data.available && <label className="friend-sharing">
-                    <input type="checkbox" checked={shared ?? data.shareReading} disabled={working}
-                        onChange={event => shareReading(event.target.checked)}/>
-                    <span><strong>向好友共享阅读动态</strong><small>好友可以看到公开书籍的动态，以及双方都拥有的同版本书籍的同读进度。</small></span>
-                </label>}
-            </>}
-    </section>;
+    return <div className="frienden-settings">
+        <section className="friend-space-section" aria-label="Frienden 空间">
+            <div className="friend-space-heading"><h3>已绑定空间</h3>
+                {data?.available && <button type="button" className="button" disabled={working}
+                    onClick={() => changeSpace("POST")}><Icon name="plus" size={17}/> 绑定空间</button>}
+            </div>
+            {error ? <p className="muted" role="status">暂时无法读取空间。 <button className="link-button" onClick={reload}>重试</button></p> :
+                !data ? <p className="muted" role="status">正在读取空间…</p> :
+                data.spaces.length ? <ul className="friend-spaces">{data.spaces.map(space => {
+                    const name = space.name || space.space;
+                    const confirm = removing === space.id;
+                    return <li key={space.id}>
+                        <div className="friend-space-row">
+                            <SpaceIcon name={space.name} url={space.iconUrl}/>
+                            <div className="friend-space-identity">
+                                <strong>{name}</strong><p>{space.nickname}</p>
+                                <span className="friend-space-status" data-status={space.status}>
+                                    {statusLabels[space.status] || statusLabels.unavailable}</span>
+                            </div>
+                            <div className="friend-space-actions">
+                                {space.status === "unavailable" && <button className="text-link" disabled={working} onClick={reload}>重试</button>}
+                                {["rebind", "expired"].includes(space.status) && data.available && <button className="text-link" disabled={working}
+                                    aria-label={`${space.status === "rebind" ? "重新绑定" : "重新连接"} ${name}`}
+                                    onClick={() => changeSpace("POST", space.id)}>{space.status === "rebind" ? "重新绑定" : "重新连接"}</button>}
+                                {data.spaces.length > 1 && <button type="button" className="text-link friend-space-remove"
+                                    aria-expanded={confirm} aria-label={`解绑 ${name}`} disabled={working}
+                                    onClick={() => setRemoving(confirm ? null : space.id)}>解绑</button>}
+                            </div>
+                        </div>
+                        {confirm && <div className="friend-space-confirm">
+                            <p>解绑后，好友圈将停止从此空间同步好友。</p>
+                            <div className="dialog-actions">
+                                <button type="button" className="button" disabled={working} onClick={() => setRemoving(null)}>取消</button>
+                                <button type="button" className="button danger" disabled={working}
+                                    onClick={() => changeSpace("DELETE", space.id)}>确认解绑</button>
+                            </div>
+                        </div>}
+                    </li>;
+                })}</ul> : <p className="muted friend-space-empty">绑定使用同一已验证手机号的空间，即可找到也在用页间的好友。</p>}
+        </section>
+        {data && <section className="friend-sharing" aria-label="阅读隐私">
+            <h3>阅读隐私</h3>
+            <Toggle label="向好友共享阅读动态" description="好友可以看到公开书籍的阅读动态，以及你们拥有同一版本书籍时的阅读进度。"
+                checked={shared ?? data.shareReading} disabled={saving} onChange={shareReading}/>
+        </section>}
+    </div>;
 }
+
+const appearanceOptions = [{value: "system", label: "跟随系统"}, {value: "light", label: "浅色"}, {value: "dark", label: "夜间"}];
 
 function AppearanceSettings() {
     const {appearance} = useApp();
+    const label = useId();
     return <fieldset className="account-section account-appearance">
-        <legend><Icon name="moon" size={19}/> 外观</legend>
-        <div className="account-options">{[["system", "跟随系统"], ["light", "浅色"], ["dark", "夜间"]].map(([value, label]) =>
-            <label key={value}><input type="radio" name="appearance" value={value} checked={appearance.color === value}
-                onChange={() => appearance.change(value)}/><span>{label}</span></label>)}</div>
+        <legend id={label}><Icon name="moon" size={19}/> 外观</legend>
+        <Choices className="account-options" labelledBy={label} options={appearanceOptions}
+            value={appearance.color} onChange={appearance.change}/>
     </fieldset>;
 }
 
@@ -104,13 +150,13 @@ export function AccountDrawer({section}) {
         if (!await installation.prompt()) openAccount("install");
     }
 
-    const back = <button type="button" className="text-link account-back" onClick={() => openAccount()}>
-        <Icon name="back" size={17}/> 返回账户</button>;
-    return <Drawer title={titles[active] || titles.main} open={Boolean(section)} close={closeAccount} className="account-drawer">
+    const back = active && active !== "main" && <button type="button" className="icon-button" aria-label="返回账户"
+        onClick={() => openAccount()}><Icon name="back"/></button>;
+    return <Drawer title={titles[active] || titles.main} open={Boolean(section)} close={closeAccount} className="account-drawer" leading={back}>
         <div className="account-scroll" key={active}>
-            {active === "frienden" ? <>{back}<FriendenSettings/></> :
-                active === "import" ? <>{back}<ImportForm/></> :
-                active === "install" ? <>{back}<InstallGuide/></> : <div className="account-body">
+            {active === "frienden" ? <FriendenSettings/> :
+                active === "import" ? <ImportForm/> :
+                active === "install" ? <InstallGuide/> : <div className="account-body">
                 {session.user ? <>
                     <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user.name}</strong>
                         <p className="muted">{session.user.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>

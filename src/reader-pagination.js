@@ -54,6 +54,21 @@ function illustrationColumn(viewport, step, element) {
     return columnForLeft(element.getBoundingClientRect().left, origin, step);
 }
 
+export function columnLayout(viewport, columns, content) {
+    const {width, height} = columns.getBoundingClientRect();
+    if (!width) return null;
+    const {columnGap, columnCount} = getComputedStyle(columns);
+    const breadth = Number(columnCount) || 1;
+    const gap = parseFloat(columnGap) || 0;
+    const step = (width + gap) / breadth;
+    const {runs} = textRuns(content);
+    const figures = [...content.querySelectorAll("[data-illustration]")];
+    const origin = viewport.getBoundingClientRect().left - viewport.scrollLeft;
+    const lastText = lastTextColumn(document.createRange(), origin, step, runs);
+    const last = figures.reduce((page, image) => Math.max(page, illustrationColumn(viewport, step, image)), lastText);
+    return {width, height, gap, breadth, step, last, runs, figures};
+}
+
 function startOfColumn(viewport, step, content, column) {
     if (!column) return {offset: 0, illustration: null};
     const {runs, length} = textRuns(content);
@@ -82,16 +97,9 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         const columns = columnsRef.current;
         const content = contentRef.current;
         if (!viewport || !columns || !content) return;
-        const width = columns.getBoundingClientRect().width;
-        if (!width) return;
-        const {columnGap, columnCount} = getComputedStyle(columns);
-        const breadth = Number(columnCount) || 1;
-        const step = (width + (parseFloat(columnGap) || 0)) / breadth;
-        const {runs} = textRuns(content);
-        const figures = [...content.querySelectorAll("[data-illustration]")];
-        const origin = viewport.getBoundingClientRect().left - viewport.scrollLeft;
-        const lastText = lastTextColumn(document.createRange(), origin, step, runs);
-        const last = figures.reduce((page, image) => Math.max(page, illustrationColumn(viewport, step, image)), lastText);
+        const measured = columnLayout(viewport, columns, content);
+        if (!measured) return;
+        const {width, height, gap, breadth, step, last, runs, figures} = measured;
         const total = last + 1;
         const figure = figures[anchor.current.illustration ?? -1];
         const target = anchor.current.end ? last : figure ? illustrationColumn(viewport, step, figure) :
@@ -99,11 +107,12 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         const page = Math.floor(Math.min(last, target) / breadth) * breadth;
         const lastSpread = Math.floor(last / breadth) * breadth;
         viewport.style.setProperty("--reading-extent", `${Math.ceil(lastSpread * step + width)}px`);
-        layout.current = {page, total, breadth, step};
+        const geometry = {width, height, gap, key: `${width}:${height}:${gap}:${breadth}`};
+        layout.current = {page, total, breadth, step, geometry};
         viewport.scrollTo({left: page * step, behavior: "instant"});
         const ready = fontsReady.current;
-        setPosition(previous => previous.page === page && previous.total === total && previous.breadth === breadth && previous.ready === ready ? previous :
-            {page, total, breadth, ready});
+        setPosition(previous => previous.page === page && previous.total === total && previous.geometry?.key === geometry.key && previous.ready === ready ? previous :
+            {page, total, breadth, ready, geometry});
     }, [viewportRef, columnsRef, contentRef, anchor]);
 
     useLayoutEffect(() => {
@@ -135,14 +144,14 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
     useLayoutEffect(measure, [measure, size, spacing, showMarks, cornerQuotes, notes, fallbackFont]);
 
     const move = useCallback(direction => {
-        const {page, total, breadth, step} = layout.current;
+        const {page, total, breadth, step, geometry} = layout.current;
         const destination = page + direction * breadth;
         if (!step || destination < 0 || destination >= total) return null;
         const viewport = viewportRef.current;
         const offset = startOfColumn(viewport, step, contentRef.current, destination);
         const animate = breadth === 2 && turn.begin(viewport, direction);
-        layout.current = {page: destination, total, breadth, step};
-        setPosition({page: destination, total, breadth, ready: true});
+        layout.current = {...layout.current, page: destination};
+        setPosition({page: destination, total, breadth, ready: true, geometry});
         const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
         viewport.scrollTo({left: destination * step, behavior: breadth === 2 || reduceMotion ? "instant" : "smooth"});
         if (animate) turn.finish(viewport);

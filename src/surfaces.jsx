@@ -1,7 +1,7 @@
 import {useId, useLayoutEffect, useRef} from "react";
 import {Icon} from "./ui";
 
-function DialogSurface({title, open = true, close, children, placement = "modal", className = ""}) {
+function DialogSurface({title, leading, open = true, close, children, placement = "modal", className = ""}) {
     const dialog = useRef(null);
     const heading = useRef(null);
     const previousTitle = useRef(title);
@@ -39,7 +39,7 @@ function DialogSurface({title, open = true, close, children, placement = "modal"
                     if (gesture.current != null && event.clientY - gesture.current > 60) close();
                     gesture.current = null;
                 }}><span/></div>}
-            <div className="dialog-top"><h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
+            <div className="dialog-top">{leading}<h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
                 <button type="button" className="icon-button" aria-label="关闭" onClick={close}><Icon name="close"/></button></div>
             {children}
         </>}

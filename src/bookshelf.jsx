@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {urlFor} from "./api";
+import {bookURL} from "./api";
 import {viewLink} from "./navigation";
 import {ShareBookForm} from "./sharing";
 import {BookEditForm} from "./book-edit";
@@ -9,7 +9,7 @@ export function BookTiles({books, manage, share = false, highlight}) {
     const {openModal} = useApp();
     if (!books.length) return null;
     return <div className="books-grid">{books.map(book => <article className="book-tile" key={book.id} data-imported={book.id === highlight || undefined}>
-        <Link href={urlFor(book.id)} aria-label={`阅读《${book.title}》`}>
+        <Link href={bookURL(book.id)} aria-label={`查看《${book.title}》`}>
             <div className={`cover-stage cover-stage-${book.cover}${book.coverImage ? " cover-stage-custom" : ""}`}
                 style={book.coverImage ? {"--cover-color": book.coverImage.representativeColor} : undefined}>
                 <BookCover book={book}/>
@@ -17,7 +17,7 @@ export function BookTiles({books, manage, share = false, highlight}) {
             <h3>{book.title}</h3><p>{book.author}</p>
         </Link>
         <div className="book-tile-meta">
-            {book.progress && !book.progress.finished && <span className="tile-progress">第 {book.progress.chapter + 1} / {book.chapterCount} 节</span>}
+            {Number.isInteger(book.progress?.percentage) && <span className="tile-progress">已读 {book.progress.percentage}%</span>}
             {share && (book.visibility === "public" || book.featured) && <button type="button" className="book-privacy-trigger"
                 aria-label={`分享《${book.title}》`} onClick={() => openModal("分享书籍", <ShareBookForm book={book}/>)}>
                 <Icon name="share" size={15}/> 分享

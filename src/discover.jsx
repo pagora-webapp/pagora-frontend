@@ -1,5 +1,5 @@
 import {useEffect, useRef} from "react";
-import {urlFor} from "./api";
+import {bookURL} from "./api";
 import {BookTiles} from "./bookshelf";
 import {BookCover, Empty, Icon, Link, useApp} from "./ui";
 
@@ -46,12 +46,12 @@ export function Discover({library, params}) {
             </Empty>}
         </section> : <>
             {latest && <section className="resume-section" aria-label="继续阅读">
-                <div className="resume-cover"><BookCover book={latest}/></div>
+                <Link href={bookURL(latest.id)} className="resume-cover" aria-label={`查看《${latest.title}》`}><BookCover book={latest}/></Link>
                 <div className="resume-copy">
                     <span className="resume-kicker">继续阅读</span>
                     <h2>{latest.title}</h2>
-                    <p>{latest.author}<span aria-hidden="true"> · </span>第 {latest.progress.chapter + 1} 节</p>
-                    <Link href={urlFor(latest.id)} className="button primary">接着读 <Icon name="arrow" size={17}/></Link>
+                    <p>{latest.author}{Number.isInteger(latest.progress.percentage) && <> · 已读 {latest.progress.percentage}%</>}</p>
+                    <Link href={bookURL(latest.id)} className="button primary">查看书籍 <Icon name="arrow" size={17}/></Link>
                 </div>
                 <Link href="/shelf/" className="text-link resume-shelf">查看书架 <Icon name="next" size={16}/></Link>
             </section>}

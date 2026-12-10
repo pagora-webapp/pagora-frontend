@@ -8,11 +8,11 @@ export function ModalHost({modal, close}) {
     return <Modal title={modal?.title} open={Boolean(modal)} close={close}>{modal?.content}</Modal>;
 }
 
-export function AuthDialog({afterLogin}) {
+export function AuthDialog({afterLogin, next}) {
     const {session, setSession, closeModal, toast} = useApp();
     const [busy, setBusy] = useState(false);
     const loginURL = new URL(apiUrl("/auth/frienden/"));
-    loginURL.searchParams.set("next", location.pathname + location.search);
+    loginURL.searchParams.set("next", next || location.pathname + location.search);
     async function demo() {
         setBusy(true);
         try {

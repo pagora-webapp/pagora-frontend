@@ -13,6 +13,7 @@ const glyphs = {
     arrow: (<><path d="M4 12h15m-5-5 5 5-5 5"/></>),
     back: (<><path d="M20 12H5m5-5-5 5 5 5"/></>),
     next: (<><path d="m9 5 7 7-7 7"/></>),
+    down: <path d="m6 9 6 6 6-6"/>,
     prev: (<><path d="m15 5-7 7 7 7"/></>),
     bookmark: (<><path d="M6 4h12v17l-6-4-6 4z"/></>),
     list: (<><path d="M9 6h11M9 12h11M9 18h11M4 6h1m-1 6h1m-1 6h1"/></>),

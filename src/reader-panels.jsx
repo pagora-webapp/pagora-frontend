@@ -1,4 +1,5 @@
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useId, useRef, useState} from "react";
+import {Choices, Slider, Toggle} from "./controls";
 import {NoteCard} from "./overlays";
 import {PassageDiscussion} from "./reader-discussion";
 import {twoPageQuery} from "./reader-spread";
@@ -31,7 +32,10 @@ function ReaderMenu({book, open, search, bookmark, shareBook, toggleShelf, toggl
         </button>)}</div>;
 }
 
+const lineSpacings = [{value: 1.65, label: "紧凑"}, {value: 1.95, label: "舒展"}, {value: 2.25, label: "宽松"}];
+
 function ReaderSettings({settings, update}) {
+    const spacingLabel = useId();
     const change = (key, value) => update({...settings, [key]: value});
     return <div className="reader-setting-list">
         <fieldset><legend>纸张</legend><div className="reader-paper-options">
@@ -39,14 +43,19 @@ function ReaderSettings({settings, update}) {
                 <button type="button" key={theme} data-paper={theme} aria-pressed={settings.theme === theme}
                     onClick={() => change("theme", theme)}>{label}</button>)}
         </div></fieldset>
-        <label>字号 <output>{settings.size} px</output><input type="range" name="size" min={16} max={28}
-            value={settings.size} onChange={event => change("size", Number(event.target.value))}/></label>
-        <label>行距<select name="spacing" value={settings.spacing} onChange={event => change("spacing", Number(event.target.value))}>
-            <option value="1.65">紧凑</option><option value="1.95">舒展</option><option value="2.25">宽松</option></select></label>
-        <label className="checkbox-label"><input type="checkbox" name="showMarks" checked={settings.showMarks}
-            onChange={event => change("showMarks", event.target.checked)}/>显示书友划线</label>
-        <label className="checkbox-label"><input type="checkbox" name="cornerQuotes" checked={settings.cornerQuotes}
-            onChange={event => change("cornerQuotes", event.target.checked)}/>中文直角引号 『』「」</label>
+        <div>
+            <div className="reader-size-label"><span>字号</span><span>{settings.size} px</span></div>
+            <Slider label="字号" min={16} max={28} value={settings.size} valueText={`${settings.size} 像素`}
+                onChange={value => change("size", value)}/>
+        </div>
+        <fieldset><legend id={spacingLabel}>行距</legend>
+            <Choices className="reader-spacing" labelledBy={spacingLabel} options={lineSpacings}
+                value={settings.spacing} onChange={value => change("spacing", value)}/>
+        </fieldset>
+        <div className="reader-setting-switches">
+            <Toggle label="显示书友划线" checked={settings.showMarks} onChange={value => change("showMarks", value)}/>
+            <Toggle label="中文直角引号 『』「」" checked={settings.cornerQuotes} onChange={value => change("cornerQuotes", value)}/>
+        </div>
     </div>;
 }
 

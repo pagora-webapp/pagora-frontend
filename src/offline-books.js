@@ -7,6 +7,8 @@ const metadata = new Map();
 const chapters = new Map();
 const loading = new Map();
 const downloads = new Map();
+const bodies = new Map();
+const manifests = new Map();
 
 export const libraryPath = "/api/library/";
 export const canUseOffline = error => error instanceof TypeError || error.status >= 500;
@@ -107,6 +109,39 @@ function contentURL(bookPath, details) {
     return new URL(details.content, apiUrl(bookPath)).href;
 }
 
+function bookManifest(owner, path) {
+    const key = memoryKey(owner, path);
+    if (manifests.has(key)) return manifests.get(key);
+    const task = api(path + "offline/");
+    manifests.set(key, task);
+    const clear = () => manifests.delete(key);
+    task.then(clear, clear);
+    return task;
+}
+
+async function chapterBody(owner, path, details, signal, base = path) {
+    const key = memoryKey(owner, path);
+    const current = peekChapter(owner, path) || await readJSON(owner, path).catch(() => null);
+    if (current) return current;
+    const pending = bodies.get(key);
+    if (pending) {
+        try { return await pending; }
+        catch (error) { if (error.name !== "AbortError" || signal?.aborted) throw error; }
+    }
+    if (!details) throw new Error("电子书离线内容不可用。");
+    const task = loadChapter(contentURL(base, details), {signal}).then(payload => combineChapter(details, payload));
+    bodies.set(key, task);
+    try { return await task; }
+    finally { if (bodies.get(key) === task) bodies.delete(key); }
+}
+
+export async function paginationLoader(owner, path) {
+    const cached = await read(owner, path + "complete").catch(() => null);
+    const manifest = cached ? null : await bookManifest(owner, path);
+    const chapters = new Map(manifest?.chapters.map(details => [details.number, details]));
+    return (number, signal) => chapterBody(owner, path + `chapters/${number}/`, chapters.get(number), signal, path);
+}
+
 export function openChapter(owner, path) {
     const key = memoryKey(owner, path);
     const ready = peekChapter(owner, path);
@@ -126,7 +161,7 @@ export function openChapter(owner, path) {
         if (body) {
             body = {...body, notes: details.notes, marks: details.marks};
         } else {
-            body = combineChapter(details, await loadChapter(contentURL(path, details), {}));
+            body = {...await chapterBody(owner, path, details), notes: details.notes, marks: details.marks};
         }
         delete body.content;
         chapters.set(key, {body, staleAt: Date.now() + 60000});
@@ -163,13 +198,14 @@ export function cacheBook(owner, path, data, current) {
     downloads.set(key, controller);
     async function download() {
         if (await read(owner, path + "complete")) return;
-        const manifest = await api(path + "offline/", {signal});
+        const manifest = await bookManifest(owner, path);
+        signal.throwIfAborted();
         const order = [...manifest.chapters].sort((a, b) => Math.abs(a.number - current) - Math.abs(b.number - current));
         const jobs = order.map(details => async () => {
             const chapterPath = path + `chapters/${details.number}/`;
             if (await read(owner, chapterPath)) return;
             const cached = peekChapter(owner, chapterPath);
-            const body = cached || combineChapter(details, await loadChapter(contentURL(path, details), {signal}));
+            const body = cached || await chapterBody(owner, chapterPath, details, signal, path);
             signal.throwIfAborted();
             const {content: _signedUrl, ...reading} = body;
             await putJSON(owner, chapterPath, {...reading, notes: cached?.notes ?? []});

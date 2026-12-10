@@ -1,6 +1,6 @@
 import {useEffect, useRef} from "react";
 import {ReaderLoading} from "./reader-loading";
-import {PageText} from "./reader-page-content";
+import {ChapterColumns} from "./reader-page-content";
 import {SelectionToolbar, useReaderSelection} from "./reader-selection";
 import {Icon} from "./ui";
 
@@ -100,30 +100,32 @@ function usePageInteraction(flip, showMenu, controls) {
     return gestures;
 }
 
-function Folio({page, total, breadth, ready, showMenu, showContents, listening, listeningActive, previous, next, turn}) {
-    const last = Math.min(page + breadth, total);
-    const current = last === page + 1 ? String(last) : `${page + 1}–${last}`;
+function Folio({folio, ready, showMenu, showContents, listening, listeningActive, previous, next, turn, finish}) {
+    const {first, last, total} = folio;
+    const current = first === null ? "…" : first === last ? String(first) : `${first}–${last}`;
     return <footer className="reader-folio">
         <div className="reader-folio-start">
-            <button type="button" className="icon-button reader-tool" onClick={showContents} aria-haspopup="dialog">
+            <button type="button" className="icon-button reader-tool" onClick={showContents} aria-label="目录" aria-haspopup="dialog">
                 <Icon name="list" size={18}/> <span>目录</span></button>
             {!listeningActive && listening}
         </div>
         <div className="reader-folio-pages">
             <button type="button" className="icon-button reader-folio-turn" aria-label="上一页"
                 disabled={!previous} onClick={() => turn(-1)}><Icon name="prev" size={16}/></button>
-            <span className="reader-page-counter" aria-hidden="true">{ready && `${current} / ${total}`}</span>
-            <button type="button" className="icon-button reader-folio-turn" aria-label="下一页"
-                disabled={!next} onClick={() => turn(1)}><Icon name="next" size={16}/></button>
+            <span className="reader-page-counter" aria-hidden="true">{ready && `${current} / ${total ?? "…"}`}</span>
+            {finish ? <button type="button" className="reader-finish" disabled={finish.disabled} onClick={finish.action}>
+                {finish.label}</button> : <button type="button" className="icon-button reader-folio-turn" aria-label="下一页"
+                disabled={!next} onClick={() => turn(1)}><Icon name="next" size={16}/></button>}
         </div>
         {listeningActive && <div className="reader-folio-listening">{listening}</div>}
-        <span className="reader-page-announcement" role="status">{ready && `本节第 ${current} 页，共 ${total} 页`}</span>
+        <span className="reader-page-announcement" role="status">{ready && (first === null || total === null ?
+            "正在统计全书页码" : `全书第 ${current} 页，共 ${total} 页`)}</span>
         <button type="button" className="icon-button reader-menu-trigger reader-tool" aria-label="更多阅读操作"
             aria-haspopup="dialog" onClick={showMenu}><Icon name="more" size={19}/><span>更多</span></button>
     </footer>;
 }
 
-export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourceHeading, status,
+export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
     listening, listeningActive, exitReader, showContents, showSettings, activateSystemFont}) {
     const {page, total, breadth, ready, fontProgress} = status;
@@ -150,20 +152,15 @@ export function ReadingSpread({book, chapter, toc, sectionContext, leadWithSourc
             <div className="reader-page-viewport" ref={viewport} data-ready={ready} data-spread={breadth} {...gestures}>
                 {!ready && <ReaderLoading fontProgress={fontProgress} activateSystemFont={activateSystemFont}/>}
                 <div className="reader-scroll-extent" aria-hidden="true"/>
-                <div className="reader-page-columns" ref={columns}>
-                    {chapter.text && <header className={leadWithSourceHeading ? "chapter-header-compact" : undefined}>
-                        {sectionContext && <p className="chapter-context">{sectionContext}</p>}
-                        {!leadWithSourceHeading && <h1>{chapter.title}</h1>}
-                    </header>}
-                    <PageText chapter={chapter} toc={toc} leadWithSourceHeading={leadWithSourceHeading} notes={rows} marks={marks}
-                        contentRef={content} showMarks={settings.showMarks} cornerQuotes={settings.cornerQuotes}
-                        focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready}/>
-                </div>
+                <ChapterColumns columnsRef={columns} chapter={chapter} toc={toc} notes={rows} marks={marks}
+                    contentRef={content} showMarks={settings.showMarks} cornerQuotes={settings.cornerQuotes}
+                    focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready}/>
             </div>
+            {probe}
             <button type="button" className="reader-turn reader-turn-next icon-button" aria-label="下一页"
                 disabled={!canGoForward} onClick={() => turn(1)}><Icon name="next" size={22}/></button>
         </article>
-        <Folio {...status} showMenu={showMenu} showContents={showContents} listening={listening}
+        <Folio folio={folio} ready={ready} finish={finish} showMenu={showMenu} showContents={showContents} listening={listening}
             listeningActive={listeningActive} previous={canGoBack} next={canGoForward} turn={turn}/>
         <SelectionToolbar controls={selection} onSelect={select}/>
     </div>;

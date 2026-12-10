@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {rates} from "./audiobook";
+import {Dropdown, Slider} from "./controls";
 import {BottomSheet, Drawer} from "./surfaces";
 import {Icon} from "./ui";
 import birchPreview from "./assets/mimo-birch.mp3";
@@ -47,7 +48,7 @@ function completed(time, duration) {
 
 export function AudiobookDock({player, onOpen}) {
     if (player.state === "idle") return <button type="button" className="listen-entry"
-        onClick={onOpen} aria-haspopup="dialog"><Icon name="headphones" size={18}/> 听书</button>;
+        onClick={onOpen} aria-label="听书" aria-haspopup="dialog"><Icon name="headphones" size={18}/><span>听书</span></button>;
     return <div className="listen-dock" role="group" aria-label="听书控制"
         style={{"--listen-progress": completed(player.time, player.duration)}}>
         <PlaybackButton player={player} compact/>
@@ -107,6 +108,9 @@ function NarratorPreview({player}) {
     </>;
 }
 
+const playbackRates = rates.map(rate => ({value: rate, label: `${rate}×`}));
+const sleepOptions = [{value: 0, label: "关闭"}, ...[15, 30, 45, 60].map(minutes => ({value: minutes, label: `${minutes} 分钟`}))];
+
 export function AudiobookSheet({player, book, chapter, chapters, wide, close, navigateTo}) {
     const {available, availabilityError, state, track, time, duration, resume, error, position} = player;
     const hasTrack = Boolean(track && duration);
@@ -132,9 +136,8 @@ export function AudiobookSheet({player, book, chapter, chapters, wide, close, na
             {available === false && !availabilityError && <p className="listen-message" role="status">正文朗读暂未启用。</p>}
             {available && <>
                 <div className="listen-timeline">
-                    <input type="range" aria-label="本段播放位置" min={0} max={duration || 1} step="any"
-                        value={hasTrack ? Math.min(time, duration) : 0} disabled={!hasTrack}
-                        style={{"--listen-progress": completed(time, duration)}} onChange={event => player.seek(Number(event.target.value))}/>
+                    <Slider label="本段播放位置" max={duration || 1} value={hasTrack ? Math.min(time, duration) : 0}
+                        valueText={clock(time)} disabled={!hasTrack} onChange={player.seek} continuous/>
                     <div><span>{clock(time)}</span><span>{hasTrack ? clock(duration) : "–:––"}</span></div>
                 </div>
                 <div className="listen-transport">
@@ -159,13 +162,8 @@ export function AudiobookSheet({player, book, chapter, chapters, wide, close, na
                         </button>}
                     </div>}
                 <div className="listen-settings">
-                    <label><span>播放速度</span><select value={player.rate} onChange={event => player.setRate(Number(event.target.value))}>
-                        {rates.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
-                    </select></label>
-                    <label><span>定时停止</span><select value={player.sleep} onChange={event => player.chooseSleep(Number(event.target.value))}>
-                        <option value={0}>关闭</option>
-                        {[15, 30, 45, 60].map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟</option>)}
-                    </select></label>
+                    <Dropdown label="播放速度" value={player.rate} options={playbackRates} onChange={player.setRate}/>
+                    <Dropdown label="定时停止" value={player.sleep} options={sleepOptions} onChange={player.chooseSleep}/>
                 </div>
             </>}
         </div>

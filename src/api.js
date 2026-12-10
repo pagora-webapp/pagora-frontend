@@ -43,3 +43,7 @@ export function urlFor(book, chapter, start, noteId) {
     if (noteId !== undefined) params.set("note", noteId);
     return `/read/${book}/${params.size ? "?" + params : ""}`;
 }
+
+export function bookURL(book) {
+    return `/books/${book}/`;
+}

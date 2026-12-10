@@ -15,7 +15,20 @@ function readPosition(owner, bookId) {
 
 export function localReadingPosition(owner, bookId, server) {
     const saved = readPosition(owner, bookId);
-    return saved && (!server?.readingAt || Date.parse(saved.readingAt) > Date.parse(server.readingAt)) ? {...server, ...saved} : server;
+    if (!saved || server?.readingAt && Date.parse(saved.readingAt) <= Date.parse(server.readingAt)) return server;
+    return {...server, ...saved, percentage: server?.finished ? 100 : saved.percentage ?? null};
+}
+
+export function readingPercentage(chapters, chapter, {offset, illustration}) {
+    if (!chapters.every(item => Number.isInteger(item.textLength) && Number.isInteger(item.illustrationCount))) return null;
+    let before = 0, total = 0, current = 0;
+    for (const item of chapters) {
+        const length = item.textLength || item.illustrationCount || 1;
+        if (item.number < chapter) before += length;
+        if (item.number === chapter) current = Math.min(length, item.textLength ? offset : illustration ?? 0);
+        total += length;
+    }
+    return total ? Math.min(99, Math.floor(100 * (before + current) / total)) : null;
 }
 
 export function clearReadingPositions(owner) {
@@ -33,7 +46,7 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
 
     const save = useCallback(() => {
         if (!owner || !saved) return Promise.resolve();
-        const {offset, illustration, page} = anchor.current;
+        const {offset, illustration, page, percentage} = anchor.current;
         const previous = writes.get(bookId) || Promise.resolve();
         const position = `${offset}:${illustration}:${page}`;
         if (position === lastSent.current) return previous;
@@ -41,11 +54,11 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
         const data = {chapter, offset, illustration, page};
         const readingAt = new Date().toISOString();
         const cacheKey = positionKey(owner, bookId);
-        try { localStorage.setItem(cacheKey, JSON.stringify({...data, readingAt, pending: true})); } catch { /* optional */ }
+        try { localStorage.setItem(cacheKey, JSON.stringify({...data, percentage, readingAt, pending: true})); } catch { /* optional */ }
         const write = previous.catch(() => {}).then(() =>
             api(path + "progress/", {method: "POST", data, keepalive: true}).then(() => {
                 if (readPosition(owner, bookId)?.readingAt === readingAt) {
-                    try { localStorage.setItem(cacheKey, JSON.stringify({...data, readingAt, pending: false})); } catch { /* optional */ }
+                    try { localStorage.setItem(cacheKey, JSON.stringify({...data, percentage, readingAt, pending: false})); } catch { /* optional */ }
                 }
             }).catch(error => {
                 if (lastSent.current === position) lastSent.current = undefined;
@@ -67,7 +80,7 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
                 const {book} = await api(path);
                 if (readPosition(owner, bookId)?.readingAt !== pending.readingAt || writes.has(bookId)) return;
                 if (!book.progress?.readingAt || Date.parse(book.progress.readingAt) < Date.parse(pending.readingAt)) {
-                    const {pending: _pending, readingAt: _readingAt, ...data} = pending;
+                    const {pending: _pending, readingAt: _readingAt, percentage: _percentage, ...data} = pending;
                     const sending = api(path + "progress/", {method: "POST", data, keepalive: true});
                     writes.set(bookId, sending);
                     try { await sending; }
