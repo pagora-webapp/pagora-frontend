@@ -61,10 +61,15 @@
     position: relative; display: grid; align-items: center; cursor: pointer;
     height: 34px; border-radius: 5px; touch-action: pan-y; user-select: none;
 }
-.control-slider > span {
+.control-slider-track {
     height: 4px; border-radius: 3px;
     background: linear-gradient(to right, var(--control-accent) var(--control-progress), var(--control-border) 0);
     pointer-events: none;
+}
+.control-slider-mark {
+    position: absolute; top: 50%; left: var(--control-mark);
+    width: 2px; height: 6px; border-radius: 2px; background: var(--control-muted);
+    transform: translate(-50%, -50%); pointer-events: none;
 }
 .control-slider::after {
     position: absolute; left: clamp(7px, var(--control-progress), calc(100% - 7px)); content: "";

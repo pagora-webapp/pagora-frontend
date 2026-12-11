@@ -2,10 +2,8 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {api, apiUrl} from "./api";
 import {spokenCharacter} from "./audiobook-timing";
 import {downloadAudio, offlineAudioSource, readOfflineAudio} from "./offline-audio";
+import {MAX_RATE, MIN_RATE} from "./playback-rate";
 import {readListeningPosition, rememberListeningPosition} from "./reading-session";
-
-const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
-export {rates};
 
 const narrator = "mimo-birch";
 // A short silent PCM clip lets touch browsers grant playback to the persistent media element.
@@ -49,9 +47,16 @@ function characterAt(track, duration, time) {
         cue?.time ?? 0, track.cues?.[index + 1]?.time ?? duration, time);
 }
 
-function readSettings(key) {
-    try { return JSON.parse(localStorage.getItem(key)) || {}; }
-    catch { return {}; }
+function readRate(key) {
+    try {
+        const value = JSON.parse(localStorage.getItem(key))?.rate;
+        return Number.isFinite(value) && value >= MIN_RATE && value <= MAX_RATE ? value : 1;
+    } catch { return 1; }
+}
+
+function unlockPlayback(media) {
+    media.src = silence;
+    media.play().catch(() => {});
 }
 
 function reportMediaAction(name, handler) {
@@ -62,10 +67,7 @@ function reportMediaAction(name, handler) {
 export function useAudiobook(path, book, userId, resumeDevice) {
     const key = `pagora-listening:${userId ?? "guest"}:${book?.id ?? ""}`;
     const [resume] = useState(() => userId && resumeDevice ? readListeningPosition(userId, book.id) : null);
-    const [rate, setRate] = useState(() => {
-        const stored = readSettings(key).rate;
-        return rates.includes(stored) ? stored : 1;
-    });
+    const [rate, setRate] = useState(() => readRate(key));
     const [track, setTrack] = useState(null);
     const [state, setState] = useState(resume ? "paused" : "idle");
     const [error, setError] = useState("");
@@ -78,6 +80,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     const prefetch = useRef(null);
     const seeking = useRef(null);
     const playing = useRef(null);
+    const wantsPlayback = useRef(false);
     const deadline = useRef(0);
     const requestedPosition = useRef(resume);
     const lastCheckpoint = useRef(0);
@@ -86,8 +89,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     playbackRate.current = rate;
 
     useEffect(() => {
-        const saved = readSettings(key);
-        setRate(rates.includes(saved.rate) ? saved.rate : 1);
+        setRate(readRate(key));
     }, [key]);
 
     useEffect(() => {
@@ -135,7 +137,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     useEffect(() => {
         if (!sleep) return;
         const timer = setTimeout(() => {
-            audio.current?.pause();
+            pause();
             chooseSleep(0);
         }, Math.max(0, deadline.current - Date.now()));
         return () => clearTimeout(timer);
@@ -198,10 +200,12 @@ export function useAudiobook(path, book, userId, resumeDevice) {
 
     function stop() {
         request.current?.abort();
+        request.current = null;
         prefetch.current?.controller.abort();
         prefetch.current = null;
         playing.current = null;
         seeking.current = null;
+        wantsPlayback.current = false;
         clearAudio(audio.current);
         setTrack(null);
         updateTime(0);
@@ -213,16 +217,31 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         chooseSleep(0);
     }
 
+    function pause() {
+        wantsPlayback.current = false;
+        audio.current.pause();
+        setState("paused");
+    }
+
     async function play() {
         const current = playing.current;
+        wantsPlayback.current = true;
         if (!current) {
-            if (requestedPosition.current) start(requestedPosition.current, true);
+            if (request.current) {
+                unlockPlayback(audio.current);
+                setState("preparing");
+            } else if (requestedPosition.current) start(requestedPosition.current, true);
             return;
         }
+        if (audio.current.ended && current.next) {
+            start(current.next, true);
+            return;
+        }
+        if (seeking.current !== null) setState("loading");
         try { await audio.current.play(); }
         catch (failure) {
-            if (playing.current !== current) return;
-            if (failure.name === "NotAllowedError") setState("paused");
+            if (playing.current !== current || !wantsPlayback.current) return;
+            if (failure.name === "NotAllowedError") pause();
             else if (failure.name !== "AbortError") {
                 setState("error");
                 setError("音频暂时无法播放，请重试。");
@@ -233,6 +252,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     async function start(position, unlock = false) {
         if (!position) return;
         request.current?.abort();
+        wantsPlayback.current = true;
         const warm = prefetch.current;
         const next = playing.current?.next;
         const continuing = next?.chapter === position.chapter && next.offset === position.offset;
@@ -249,10 +269,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         playing.current = null;
         seeking.current = null;
         clearAudio(media);
-        if (unlock) {
-            media.src = silence;
-            media.play().catch(() => {});
-        }
+        if (unlock) unlockPlayback(media);
         setState("preparing");
         setError("");
         updateTime(0);
@@ -275,10 +292,13 @@ export function useAudiobook(path, book, userId, resumeDevice) {
             if (mediaUrl.startsWith("blob:")) audioObjectUrl.current = mediaUrl;
             media.src = mediaUrl;
             media.playbackRate = playbackRate.current;
-            setState("loading");
+            request.current = null;
+            setState(wantsPlayback.current ? "loading" : "paused");
             warmNext(data.next);
         } catch (failure) {
             if (controller.signal.aborted) return;
+            request.current = null;
+            wantsPlayback.current = false;
             setState("error");
             setError(failure.message);
         }
@@ -294,7 +314,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
             media.currentTime = Math.max(0, Math.min(jump, media.duration - 0.1));
             updateTime(media.currentTime);
         }
-        play();
+        if (wantsPlayback.current) play();
     }
 
     function onTime() {
@@ -304,21 +324,22 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         updateTime(media.currentTime);
         storeCheckpoint(media);
         if (sleep && deadline.current <= Date.now()) {
-            media.pause();
+            pause();
             chooseSleep(0);
         }
     }
 
     function onEnded() {
-        if (!playing.current) return;
+        if (!playing.current || !wantsPlayback.current) return;
         if (deadline.current && deadline.current <= Date.now()) {
             chooseSleep(0);
-            setState("paused");
+            pause();
             return;
         }
         if (playing.current.next) start(playing.current.next);
         else {
             playing.current = null;
+            wantsPlayback.current = false;
             if (userId) rememberListeningPosition(userId, book.id, null);
             setState("finished");
         }
@@ -352,7 +373,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         if (!track || !navigator.mediaSession || !window.MediaMetadata) return;
         navigator.mediaSession.metadata = new MediaMetadata({title: book.title, artist: book.author, album: track.title});
         reportMediaAction("play", play);
-        reportMediaAction("pause", () => audio.current?.pause());
+        reportMediaAction("pause", pause);
         reportMediaAction("previoustrack", track.previous || track.hasTiming ? () => adjacent(-1) : null);
         reportMediaAction("nexttrack", track.next || track.hasTiming ? () => adjacent(1) : null);
         reportMediaAction("seekto", event => seek(event.seekTime));
@@ -369,12 +390,8 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         return {chapter: track.chapter, offset: cue.start, end: cue.end};
     }, [track, index]);
     const cursor = track ? characterAt(track, duration, time) : position?.offset;
-    return {start, stop, play, retry, state, error, cursor,
-        track, position, time, duration, seek, adjacent,
-        hasPrevious: Boolean(track?.previous || index > 0),
-        hasNext: Boolean(track?.next || track?.cues?.[index + 1]),
-        rate, setRate, sleep, chooseSleep,
-        pause: () => audio.current.pause(),
+    return {start, stop, play, pause, retry, state, error, cursor, position,
+        rate, setRate: value => setRate(Number(value.toFixed(2))), sleep, chooseSleep,
         audioProps: {
             ref: audio, preload: "metadata", playsInline: true,
             onLoadedMetadata: onLoaded, onTimeUpdate: onTime, onEnded,
@@ -382,8 +399,14 @@ export function useAudiobook(path, book, userId, resumeDevice) {
             onDurationChange: () => {
                 if (playing.current && Number.isFinite(audio.current.duration)) setDuration(audio.current.duration);
             },
-            onPlay: () => { if (playing.current) setState("playing"); }, onPause: () => {
-                if (playing.current && seeking.current === null && !audio.current.ended) {
+            onPlaying: () => {
+                if (!playing.current) return;
+                if (wantsPlayback.current) setState("playing");
+                else audio.current.pause();
+            },
+            onPause: () => {
+                if (playing.current && seeking.current === null && audio.current.paused && !audio.current.ended) {
+                    wantsPlayback.current = false;
                     storeCheckpoint(audio.current, true);
                     setState("paused");
                 }

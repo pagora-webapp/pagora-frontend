@@ -19,8 +19,12 @@ function useWideReader() {
     return wide;
 }
 
-function ReaderMenu({book, open, search, bookmark, shareBook, toggleShelf, toggleFinished, shelfDisabled}) {
+const sleepOptions = [{value: 0, label: "关闭"}, ...[15, 30, 45, 60].map(minutes => ({value: minutes, label: minutes + " 分钟"}))];
+
+function ReaderMenu({book, open, search, bookmark, shareBook, toggleShelf, toggleFinished, shelfDisabled, listening}) {
     const {session} = useApp();
+    const [sleepOpen, showSleep] = useState(false);
+    const sleepId = useId();
     const items = [
         ["search", "搜索书内", search], ["note", session.user ? "笔记与书签" : "本节笔记", () => open("notes")],
         ["bookmark", "添加书签", bookmark], ["share", "分享书籍", shareBook],
@@ -30,7 +34,21 @@ function ReaderMenu({book, open, search, bookmark, shareBook, toggleShelf, toggl
     return <div className="reader-actions">{items.filter(([, , action]) => action).map(([icon, label, action, disabled]) =>
         <button key={icon} type="button" onClick={action} disabled={disabled}>
             <Icon name={icon} size={19}/>{label}<Icon name="next" size={15}/>
-        </button>)}</div>;
+        </button>)}
+        {listening && <>
+            <button type="button" aria-expanded={sleepOpen} aria-controls={sleepOpen ? sleepId : undefined}
+                onClick={() => showSleep(!sleepOpen)}>
+                <Icon name="headphones" size={19}/>
+                <span>定时停止{listening.sleep > 0 && <small>{listening.sleep} 分钟</small>}</span>
+                <Icon name={sleepOpen ? "down" : "next"} size={15}/>
+            </button>
+            {sleepOpen && <div id={sleepId}>
+                <Choices className="reader-sleep-options" label="定时停止" value={listening.sleep} options={sleepOptions}
+                    onChange={minutes => { listening.chooseSleep(minutes); showSleep(false); }}/>
+            </div>}
+            <button type="button" onClick={listening.stop}><Icon name="close" size={19}/>停止听书</button>
+        </>}
+    </div>;
 }
 
 const lineSpacings = [{value: 1.65, label: "紧凑"}, {value: 1.95, label: "舒展"}, {value: 2.25, label: "宽松"}];

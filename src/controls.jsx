@@ -93,7 +93,8 @@ export function Dropdown({label, options, value, onChange}) {
     </div>;
 }
 
-export function Slider({label, min = 0, max, step = 1, value, valueText, onChange, disabled = false, continuous = false}) {
+export function Slider({label, min = 0, max, step = 1, value, valueText, onChange, disabled = false, continuous = false,
+    snap, marks = [], onCommit}) {
     const position = (value - min) / (max - min);
     const update = next => {
         const bounded = Math.min(max, Math.max(min, next));
@@ -104,7 +105,7 @@ export function Slider({label, min = 0, max, step = 1, value, valueText, onChang
         const {left, width} = event.currentTarget.getBoundingClientRect();
         const fraction = (event.clientX - left) / width;
         const raw = fraction * (max - min);
-        update(fraction >= 1 ? max : min + (continuous ? raw : Math.round(raw / step) * step));
+        update(snap ? snap(min + raw) : fraction >= 1 ? max : min + (continuous ? raw : Math.round(raw / step) * step));
     }
 
     function keyboard(event) {
@@ -114,6 +115,7 @@ export function Slider({label, min = 0, max, step = 1, value, valueText, onChang
         if (!offset && !["Home", "End"].includes(event.key)) return;
         event.preventDefault();
         update(event.key === "Home" ? min : event.key === "End" ? max : value + offset);
+        onCommit?.();
     }
 
     return <div role="slider" className="control-slider" aria-label={label} aria-disabled={disabled}
@@ -128,7 +130,12 @@ export function Slider({label, min = 0, max, step = 1, value, valueText, onChang
         }}
         onPointerMove={event => {
             if (!disabled && event.currentTarget.hasPointerCapture(event.pointerId)) fromPointer(event);
+        }}
+        onLostPointerCapture={event => {
+            if (!disabled && event.isPrimary) onCommit?.();
         }}>
-        <span aria-hidden="true"/>
+        <span className="control-slider-track" aria-hidden="true"/>
+        {marks.map(mark => <i key={mark} className="control-slider-mark" aria-hidden="true"
+            style={{"--control-mark": `${(mark - min) / (max - min) * 100}%`}}/>)}
     </div>;
 }
