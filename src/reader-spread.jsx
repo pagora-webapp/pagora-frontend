@@ -31,7 +31,7 @@ function usePageInteraction(flip, showMenu, controls) {
 
     const gestures = {
         onPointerDown(event) {
-            if (event.pointerType === "mouse" && selection?.native === false) clear();
+            if (event.pointerType === "mouse" && event.button === 0 && selection?.native === false) clear();
         },
         onClickCapture(event) {
             if (!lastGesture.current || performance.now() - lastGesture.current >= 500) return;
@@ -39,7 +39,9 @@ function usePageInteraction(flip, showMenu, controls) {
             event.stopPropagation();
         },
         onContextMenu(event) {
-            if (touch.current || matchMedia("(pointer: coarse)").matches) event.preventDefault();
+            const text = event.target.closest?.(".reader-paragraph, .reader-page-columns > header") &&
+                !event.target.closest(".reader-illustration");
+            if (text || touch.current || matchMedia("(pointer: coarse)").matches) event.preventDefault();
         },
         onTouchStart(event) {
             clearTimeout(timer.current);
