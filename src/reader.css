@@ -15,6 +15,7 @@
     --reader-soft: #eef0e4;
     --reader-green: #254f3e;
     --reader-mark: #587c62;
+    --reader-audio-wait-ink: #006c56;
     min-height: var(--reader-window-height);
     background: var(--reader-surface);
     color: var(--reader-ink);
@@ -36,6 +37,7 @@
     --reader-bg: #222823; --reader-ink: #e6dfcb; --reader-line: #414b3e;
     --reader-muted: #b6bdab; --reader-soft: #303e31; --reader-green: #b4d2ac;
     --reader-mark: #b6cda5;
+    --reader-audio-wait-ink: #77efcb;
 }
 
 .toc-list { list-style: none; margin: 0; padding: 0; }
@@ -71,12 +73,12 @@
 .chapter-text[data-listening] { color: color-mix(in srgb, var(--reader-ink) 75%, var(--reader-surface)); }
 .chapter-text [data-audio-state="ready"] { color: var(--reader-ink); }
 .chapter-text [data-audio-state="waiting"] {
-    color: color-mix(in srgb, var(--reader-ink) 88%, var(--reader-surface));
-    animation: reader-audio-wait 1.9s ease-in-out infinite alternate;
+    color: var(--reader-audio-wait-ink);
+    animation: reader-audio-wait 1.55s ease-in-out infinite;
 }
 @keyframes reader-audio-wait {
-    from { color: color-mix(in srgb, var(--reader-ink) 72%, var(--reader-surface)); }
-    to { color: var(--reader-ink); }
+    0%, 100% { color: var(--reader-audio-wait-ink); }
+    50% { color: color-mix(in srgb, var(--reader-ink) 82%, var(--reader-surface)); }
 }
 @media (prefers-reduced-motion: reduce) {
     .chapter-text [data-audio-state="waiting"] { animation: none; }
