@@ -35,6 +35,15 @@ function columnAt(viewport, step, runs, offset) {
     return null;
 }
 
+function firstOffsetOnSpread(viewport, step, runs, column, from, to) {
+    while (from < to) {
+        const middle = Math.floor((from + to) / 2);
+        if ((columnAt(viewport, step, runs, middle) ?? Infinity) < column) from = middle + 1;
+        else to = middle;
+    }
+    return from;
+}
+
 export function lastTextColumn(range, origin, step, runs) {
     // Source offsets include hidden separators. Measure the last visible text
     // fragment instead of relying on the final source character having a box.
@@ -72,12 +81,7 @@ export function columnLayout(viewport, columns, content) {
 function startOfColumn(viewport, step, content, column) {
     if (!column) return {offset: 0, illustration: null};
     const {runs, length} = textRuns(content);
-    let low = 0, high = Math.max(0, length - 1);
-    while (low < high) {
-        const middle = Math.floor((low + high) / 2);
-        if ((columnAt(viewport, step, runs, middle) ?? Infinity) < column) low = middle + 1;
-        else high = middle;
-    }
+    const low = firstOffsetOnSpread(viewport, step, runs, column, 0, Math.max(0, length - 1));
     const figure = [...content.querySelectorAll("[data-illustration]")].find(element =>
         illustrationColumn(viewport, step, element) === column &&
         (Number(element.dataset.offset) <= low || (columnAt(viewport, step, runs, low) ?? -1) < column));
@@ -91,6 +95,7 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
     const [position, setPosition] = useState({page: 0, total: 1, breadth: 1, ready: false});
     const [fontProgress, setFontProgress] = useState(null);
     const layout = useRef({page: 0, total: 1, breadth: 1, step: 0});
+    const speechPage = useRef(null);
     const fontsReady = useRef(false);
     const measure = useCallback(() => {
         const viewport = viewportRef.current;
@@ -108,6 +113,7 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         const lastSpread = Math.floor(last / breadth) * breadth;
         viewport.style.setProperty("--reading-extent", `${Math.ceil(lastSpread * step + width)}px`);
         const geometry = {width, height, gap, key: `${width}:${height}:${gap}:${breadth}`};
+        speechPage.current = null;
         layout.current = {page, total, breadth, step, geometry};
         viewport.scrollTo({left: page * step, behavior: "instant"});
         const ready = fontsReady.current;
@@ -165,14 +171,22 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         const {page, step} = layout.current;
         return step ? startOfColumn(viewportRef.current, step, contentRef.current, page).offset : null;
     }
-    function followSentence({offset, end}) {
-        const {page, breadth, step} = layout.current;
-        if (!step || !contentRef.current || !viewportRef.current) return null;
-        const {runs} = textRuns(contentRef.current);
-        const first = columnAt(viewportRef.current, step, runs, offset);
-        const last = columnAt(viewportRef.current, step, runs, end - 1) ?? first;
-        if (first === null || first < page + breadth && last >= page) return null;
-        return moveTo(Math.floor((last < page ? last : first) / breadth) * breadth, false);
+    function followSentence({offset, end}, cursor = offset) {
+        const {breadth, step} = layout.current;
+        const viewport = viewportRef.current, content = contentRef.current;
+        if (!step || !content || !viewport) return null;
+        const cached = speechPage.current;
+        if (cached?.offset === offset && cached.end === end && cursor >= cached.from && cursor < cached.to) {
+            return moveTo(cached.page, false);
+        }
+        const {runs} = textRuns(content);
+        const column = columnAt(viewport, step, runs, cursor);
+        if (column === null) return null;
+        const page = Math.floor(column / breadth) * breadth;
+        speechPage.current = {offset, end, page,
+            from: firstOffsetOnSpread(viewport, step, runs, page, offset, cursor),
+            to: firstOffsetOnSpread(viewport, step, runs, page + breadth, cursor + 1, end)};
+        return moveTo(page, false);
     }
 
     return {...position, move, pageStart, followSentence, fontProgress};

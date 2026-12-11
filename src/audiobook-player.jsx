@@ -19,13 +19,13 @@ function playback(player) {
     return {label: "正在准备音频", icon: "play", run: null};
 }
 
-function PlaybackButton({player, compact}) {
+function PlaybackButton({player}) {
     const {label, icon, run} = playback(player);
     const pending = busy(player.state);
-    return <button type="button" className={compact ? "icon-button listen-dock-play" : "listen-play"}
+    return <button type="button" className="listen-play"
         aria-label={label} title={label} aria-busy={pending} disabled={pending || !run}
         onClick={run}>
-        {pending ? <span className="listen-spinner" aria-hidden="true"/> : <Icon name={icon} size={compact ? 19 : 25}/>}
+        {pending ? <span className="listen-spinner" aria-hidden="true"/> : <Icon name={icon} size={25}/>}
     </button>;
 }
 
@@ -40,24 +40,16 @@ function statusText(player) {
     }
 }
 
-function completed(time, duration) {
-    return duration > 0 ? `${Math.min(100, 100 * time / duration)}%` : "0%";
-}
-
-export function AudiobookDock({player, onStart, onOpen}) {
-    if (player.state === "idle") return <button type="button" className="listen-entry"
-        onClick={onStart} aria-label="听书"><Icon name="headphones" size={18}/><span>听书</span></button>;
-    return <div className="listen-dock" role="group" aria-label="听书控制"
-        style={{"--listen-progress": completed(player.time, player.duration)}}>
-        <PlaybackButton player={player} compact/>
-        <button type="button" className="listen-dock-title" onClick={onOpen} aria-haspopup="dialog" aria-label="打开听书面板">
-            <strong>{player.track?.title || "听书"}</strong>
-            <span>{statusText(player) || clock(player.time)}</span>
-        </button>
-        <button type="button" className="icon-button listen-dock-stop" onClick={player.stop} aria-label="停止听书">
-            <Icon name="close" size={16}/>
-        </button>
-    </div>;
+export function AudiobookControl({player, onStart, onOpen}) {
+    const idle = player.state === "idle";
+    const label = idle ? "听书" : "打开听书面板";
+    return <button type="button" className="listen-entry" data-state={player.state} onClick={idle ? onStart : onOpen}
+        aria-label={label} aria-haspopup={idle ? undefined : "dialog"} title={statusText(player) || label}>
+        {busy(player.state) ? <i className="listen-spinner" aria-hidden="true"/> :
+            player.state === "playing" ? <i className="listen-waves" aria-hidden="true"><i/><i/><i/></i> :
+                <Icon name="headphones" size={18}/>}
+        <span aria-hidden="true">听书</span>
+    </button>;
 }
 
 const playbackRates = rates.map(rate => ({value: rate, label: rate + "×"}));
@@ -106,6 +98,9 @@ export function AudiobookSheet({player, book, chapter, wide, close, navigateTo, 
                     <span>{setting.title}</span><small>{setting.options.find(option => option.value === setting.value)?.label}</small>
                     <Icon name="next" size={15}/>
                 </button>)}
+                <button type="button" onClick={() => {player.stop(); close();}}>
+                    <span>停止听书</span><Icon name="close" size={15}/>
+                </button>
             </div>
         </div>}
     </Surface>;

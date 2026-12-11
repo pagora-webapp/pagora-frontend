@@ -5,6 +5,7 @@ import {AuthDialog, ImportForm} from "./overlays";
 import {InstallGuide} from "./install";
 import {rememberSession} from "./offline-books";
 import {clearReadingPositions} from "./reader-progress";
+import {clearDeviceSession} from "./reading-session";
 import {useResource} from "./resource";
 import {Drawer} from "./surfaces";
 import {Avatar, Icon, Link, message, useApp} from "./ui";
@@ -134,6 +135,7 @@ export function AccountDrawer({section}) {
         try {
             await api("/api/session/logout/", {method: "POST"});
             clearReadingPositions(session.user.id);
+            clearDeviceSession(session.user.id);
             await rememberSession({...session, user: null});
             setSession(previous => ({...previous, user: null}));
             navigate("/");

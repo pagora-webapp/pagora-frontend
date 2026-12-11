@@ -1,4 +1,4 @@
-function readingBook(path) {
+export function readingBook(path) {
     return /^\/read\/([a-f0-9-]+)\/?$/i.exec(path)?.[1];
 }
 

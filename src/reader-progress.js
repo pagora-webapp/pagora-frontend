@@ -113,9 +113,12 @@ export function useReadingProgress(path, bookId, chapter, anchor, saved) {
             timer.current = undefined;
             save().catch(() => {});
         };
+        const onHidden = () => { if (document.hidden) flush(); };
         window.addEventListener("pagehide", flush);
+        document.addEventListener("visibilitychange", onHidden);
         return () => {
             window.removeEventListener("pagehide", flush);
+            document.removeEventListener("visibilitychange", onHidden);
             flush();
         };
     }, [save]);

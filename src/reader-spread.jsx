@@ -102,14 +102,14 @@ function usePageInteraction(flip, showMenu, controls) {
     return gestures;
 }
 
-function Folio({folio, ready, showMenu, showContents, listening, listeningActive, previous, next, turn, finish}) {
+function Folio({folio, ready, showMenu, showContents, listening, previous, next, turn, finish}) {
     const {first, last, total} = folio;
     const current = first === null ? "…" : first === last ? String(first) : `${first}–${last}`;
     return <footer className="reader-folio">
         <div className="reader-folio-start">
             <button type="button" className="icon-button reader-tool" onClick={showContents} aria-label="目录" aria-haspopup="dialog">
                 <Icon name="list" size={18}/> <span>目录</span></button>
-            {!listeningActive && listening}
+            {listening}
         </div>
         <div className="reader-folio-pages">
             <button type="button" className="icon-button reader-folio-turn" aria-label="上一页"
@@ -119,7 +119,6 @@ function Folio({folio, ready, showMenu, showContents, listening, listeningActive
                 {finish.label}</button> : <button type="button" className="icon-button reader-folio-turn" aria-label="下一页"
                 disabled={!next} onClick={() => turn(1)}><Icon name="next" size={16}/></button>}
         </div>
-        {listeningActive && <div className="reader-folio-listening">{listening}</div>}
         <span className="reader-page-announcement" role="status">{ready && (first === null || total === null ?
             "正在统计全书页码" : `全书第 ${current} 页，共 ${total} 页`)}</span>
         <button type="button" className="icon-button reader-menu-trigger reader-tool" aria-label="更多阅读操作"
@@ -129,7 +128,7 @@ function Folio({folio, ready, showMenu, showContents, listening, listeningActive
 
 export function ReadingSpread({book, chapter, toc, folio, probe, status, finish, signedIn,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
-    listening, listeningActive, exitReader, showContents, showSettings, activateSystemFont, activeSentence}) {
+    listening, exitReader, showContents, showSettings, activateSystemFont, activeSentence}) {
     const {page, total, breadth, ready, fontProgress} = status;
     const selection = useReaderSelection(content, viewport);
     const gestures = usePageInteraction(flip, showMenu, selection);
@@ -140,7 +139,7 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
         clear();
         flip(direction);
     }
-    return <div className="reading-frame" data-listening={listeningActive}>
+    return <div className="reading-frame">
         <header className="reader-running-head">
             <button type="button" className="icon-button reader-tool reader-exit" onClick={exitReader} aria-label="退出阅读">
                 <Icon name="back" size={18}/><span>返回</span></button>
@@ -163,7 +162,7 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
                 disabled={!canGoForward} onClick={() => turn(1)}><Icon name="next" size={22}/></button>
         </article>
         <Folio folio={folio} ready={ready} finish={finish} showMenu={showMenu} showContents={showContents} listening={listening}
-            listeningActive={listeningActive} previous={canGoBack} next={canGoForward} turn={turn}/>
+            previous={canGoBack} next={canGoForward} turn={turn}/>
         <SelectionToolbar controls={selection} onSelect={select} signedIn={signedIn}/>
     </div>;
 }

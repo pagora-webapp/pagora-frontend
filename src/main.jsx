@@ -12,7 +12,8 @@ import {useAppearance, usePageTheme} from "./appearance";
 import {FriendsPage} from "./friends";
 import {Reader, useReaderPreferences} from "./reader";
 import {localReadingPosition} from "./reader-progress";
-import {readerHistory} from "./navigation";
+import {readingBook, readerHistory} from "./navigation";
+import {lastAppRoute, rememberAppRoute} from "./reading-session";
 import {useResource} from "./resource";
 import {SharedContent} from "./sharing";
 import {canUseOffline, libraryPath, loadLibrary, rememberSession, restoreOfflineSession} from "./offline-books";
@@ -37,6 +38,10 @@ const authMessages = {
 
 function App() {
     const [route, setRoute] = useState(() => location.pathname + location.search);
+    const [initialRouteReady, setInitialRouteReady] = useState(false);
+    const [resumeReader, setResumeReader] = useState(() =>
+        history.state?.readerSession ? readingBook(location.pathname) : null);
+    const startsAtHome = useRef(location.pathname === "/" && !location.search && !location.hash);
     const [session, setSession] = useState(null);
     const [sessionError, setSessionError] = useState(null);
     const [modal, setModal] = useState(null);
@@ -71,6 +76,7 @@ function App() {
         if (path !== location.pathname + location.search) {
             const changedPage = location.pathname !== url.pathname;
             const transition = readerHistory(location, url, history.state, replace);
+            if (readingBook(url.pathname)) transition.state.readerSession = true;
             history[transition.replace ? "replaceState" : "pushState"](transition.state, "", path);
             if (changedPage) window.scrollTo(0, 0);
         }
@@ -116,8 +122,27 @@ function App() {
         return () => window.removeEventListener("popstate", pop);
     }, [closeModal, navigate, openAccount, toast]);
 
+    useEffect(() => {
+        if (!session || initialRouteReady) return;
+        if (startsAtHome.current && route === "/" && location.pathname === "/" && !location.search) {
+            const saved = lastAppRoute(session.user?.id);
+            if (saved && saved !== "/") {
+                setResumeReader(readingBook(new URL(saved, location.origin).pathname));
+                navigate(saved, {replace: true});
+            }
+        }
+        setInitialRouteReady(true);
+    }, [session, initialRouteReady, route, navigate]);
+
     const url = new URL(route, location.origin);
     const [section, key] = url.pathname.split("/").filter(Boolean);
+    const owner = session?.user?.id;
+    useEffect(() => {
+        if (initialRouteReady) rememberAppRoute(owner, new URL(route, location.origin));
+    }, [initialRouteReady, owner, route]);
+    useEffect(() => {
+        if (initialRouteReady && resumeReader && (section !== "read" || key !== resumeReader)) setResumeReader(null);
+    }, [initialRouteReady, resumeReader, section, key]);
     usePageTheme(appearance.dark, section === "read" ? readerPreferences.theme : null);
     const shareType = url.searchParams.has("excerpt") ? "excerpt" : url.searchParams.has("book") ? "book" : null;
     const shareId = !section && shareType ? url.searchParams.get(shareType) : null;
@@ -129,9 +154,9 @@ function App() {
     return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast,
         installation, installApp, appearance, readerPreferences, openAccount, closeAccount}}>
         <a className="skip" href="#app">进入主要内容</a>
-        {session && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
+        {session && initialRouteReady && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
         <main id="app" tabIndex={-1} className={section !== "read" && session ? "library-app" : undefined}
-            aria-busy={!session && !sessionError}>
+            aria-busy={(!session || !initialRouteReady) && !sessionError}>
             {session?.user && !session.user.demo && session.friendenRebindRequired && !session.offline && section !== "read" &&
                 <div className="page frienden-rebind-banner">
                 <p>Frienden 权限已更新。重新绑定空间后可恢复好友同步。</p>
@@ -139,8 +164,9 @@ function App() {
                     重新绑定 <Icon name="next" size={16}/></button>
             </div>}
             {sessionError ? <PageError error={sessionError}/> :
-                !session ? <p className="boot">正在打开页间…</p> :
-                section === "read" ? <Reader key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams} source={readerSource}/> :
+                !session || !initialRouteReady ? <p className="boot">正在打开页间…</p> :
+                section === "read" ? <Reader key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}
+                    source={readerSource} resumeDevice={resumeReader === key}/> :
                 section === "books" ? <BookLaunch key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
                 (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"} view={url.searchParams.get("view")}/> :
                 <LibraryPage key={`${section}:${session.user?.id || ""}`} page={section} params={url.searchParams}/>}
@@ -148,7 +174,7 @@ function App() {
         {session && <AccountDrawer section={account}/>}
         {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}:${creditId}`} type={shareType}
             id={shareId} creditId={creditId} close={() => navigate("/", {replace: true})}/>}
-        <InstallPrompt visible={installation.visible && session && !session.offline && !section &&
+        <InstallPrompt visible={installation.visible && initialRouteReady && session && !session.offline && !section &&
             !account && !modal && shareId === null} install={installApp}/>
         <ModalHost modal={modal} close={closeModal}/>
         <Toast message={notice}/>
