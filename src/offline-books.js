@@ -1,4 +1,5 @@
 import {api, apiUrl} from "./api";
+import {clearOfflineAudio} from "./offline-audio";
 import {loadChapter} from "./reader-content";
 
 const prefix = "pagora-books-v1-";
@@ -37,7 +38,7 @@ export async function rememberSession(session) {
             for (const cache of [metadata, chapters]) {
                 for (const key of cache.keys()) if (key.startsWith(namespace(previous) + "/")) cache.delete(key);
             }
-            await caches.delete(namespace(previous));
+            await Promise.all([caches.delete(namespace(previous)), clearOfflineAudio(previous)]);
         }
         const user = session.user && {id: session.user.id, name: session.user.name, demo: session.user.demo};
         await putJSON(owner, "/session", {user, frienden: session.frienden, demo: session.demo, offline: true});

@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {api, apiUrl} from "./api";
 import {spokenCharacter} from "./audiobook-timing";
+import {downloadAudio, offlineAudioSource, readOfflineAudio} from "./offline-audio";
 import {readListeningPosition, rememberListeningPosition} from "./reading-session";
 
 const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -72,6 +73,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     const [duration, setDuration] = useState(0);
     const [sleep, setSleep] = useState(0);
     const audio = useRef(null);
+    const audioObjectUrl = useRef(null);
     const request = useRef(null);
     const prefetch = useRef(null);
     const seeking = useRef(null);
@@ -92,15 +94,18 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         const media = audio.current;
         const checkpoint = () => storeCheckpoint(media, true);
         const onHidden = () => { if (document.hidden) checkpoint(); };
+        const onOnline = () => warmNext(playing.current?.next);
         window.addEventListener("pagehide", checkpoint);
+        window.addEventListener("online", onOnline);
         document.addEventListener("visibilitychange", onHidden);
         return () => {
             checkpoint();
             window.removeEventListener("pagehide", checkpoint);
+            window.removeEventListener("online", onOnline);
             document.removeEventListener("visibilitychange", onHidden);
             request.current?.abort();
-            discardPrefetch(prefetch.current);
-            media?.pause();
+            prefetch.current?.controller.abort();
+            clearAudio(media);
         };
     }, [key]);
 
@@ -141,27 +146,34 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         setSleep(minutes);
     }
 
-    function discardPrefetch(warm) {
-        warm?.controller.abort();
-        if (warm?.media) {
-            warm.media.removeAttribute("src");
-            warm.media.load();
-        }
+    function clearAudio(media) {
+        media.pause();
+        media.removeAttribute("src");
+        media.load();
+        if (audioObjectUrl.current) URL.revokeObjectURL(audioObjectUrl.current);
+        audioObjectUrl.current = null;
     }
 
     function warmNext(next) {
-        if (!next || prefetch.current || (deadline.current && deadline.current <= Date.now())) return;
+        if (!next || prefetch.current || !navigator.onLine || (deadline.current && deadline.current <= Date.now())) return;
         const controller = new AbortController();
-        const warm = {position: next, controller, media: null, data: null};
+        const {signal} = controller;
+        const warm = {position: next, controller, local: null, data: null, download: null};
         prefetch.current = warm;
-        requestTrack(path, next, controller.signal, true).then(data => {
-            if (!controller.signal.aborted && prefetch.current === warm) {
-                warm.data = data;
-                warm.media = new Audio();
-                warm.media.preload = "auto";
-                warm.media.src = apiUrl(data.url);
+        readOfflineAudio(userId, book.id, next).then(async local => {
+            signal.throwIfAborted();
+            if (local) {
+                warm.local = local;
+                return;
             }
-        }).catch(() => {});
+            const data = await requestTrack(path, next, signal, true);
+            signal.throwIfAborted();
+            warm.data = data;
+            warm.download = downloadAudio(userId, book.id, next, data, apiUrl(data.url), signal).catch(() => null);
+            warm.local = await warm.download;
+        }).catch(() => {
+            if (prefetch.current === warm) prefetch.current = null;
+        });
     }
 
     function updateTime(value) {
@@ -186,14 +198,11 @@ export function useAudiobook(path, book, userId, resumeDevice) {
 
     function stop() {
         request.current?.abort();
-        discardPrefetch(prefetch.current);
+        prefetch.current?.controller.abort();
         prefetch.current = null;
         playing.current = null;
         seeking.current = null;
-        const media = audio.current;
-        media.pause();
-        media.removeAttribute("src");
-        media.load();
+        clearAudio(audio.current);
         setTrack(null);
         updateTime(0);
         setDuration(0);
@@ -207,10 +216,6 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     async function play() {
         const current = playing.current;
         if (!current) {
-            if (!navigator.onLine) {
-                setError("联网后可以继续听书。");
-                return;
-            }
             if (requestedPosition.current) start(requestedPosition.current, true);
             return;
         }
@@ -229,11 +234,13 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         if (!position) return;
         request.current?.abort();
         const warm = prefetch.current;
+        const next = playing.current?.next;
+        const continuing = next?.chapter === position.chapter && next.offset === position.offset;
         prefetch.current = null;
-        const reuse = warm?.data && warm.position.chapter === position.chapter &&
+        const reuse = (warm?.local || warm?.data) && warm.position.chapter === position.chapter &&
             warm.position.offset === position.offset;
-        if (!reuse) discardPrefetch(warm);
-        const controller = new AbortController();
+        if (!reuse) warm?.controller.abort();
+        const controller = reuse ? warm.controller : new AbortController();
         request.current = controller;
         const media = audio.current;
         requestedPosition.current = position;
@@ -241,9 +248,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         setTrack(null);
         playing.current = null;
         seeking.current = null;
-        media.pause();
-        media.removeAttribute("src");
-        media.load();
+        clearAudio(media);
         if (unlock) {
             media.src = silence;
             media.play().catch(() => {});
@@ -253,18 +258,24 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         updateTime(0);
         setDuration(0);
         try {
-            const data = reuse ? warm.data : await requestTrack(path, position, controller.signal);
+            let local = reuse ? warm.local ?? await warm.download : await readOfflineAudio(userId, book.id, position);
             if (controller.signal.aborted) return;
-            if (reuse) requestTrack(path, position, controller.signal).catch(() => {});
+            if (!local && !navigator.onLine) throw new Error("这段音频尚未下载，联网后可以继续听书。");
+            const data = local?.track ?? (reuse ? warm.data : await requestTrack(path, position, controller.signal));
+            if (continuing && !local && !reuse && !controller.signal.aborted) {
+                local = await downloadAudio(userId, book.id, position, data, apiUrl(data.url), controller.signal).catch(() => null);
+            }
+            if (controller.signal.aborted) return;
             playing.current = data;
             seeking.current = position.voice === narrator && position.start === data.start && position.end === data.end &&
                 Number.isFinite(position.time) ?
                 position.time : (data.cues?.find(cue => cue.end > position.offset) ?? data.cues?.at(-1))?.time ?? 0;
             setTrack(data);
-            media.src = apiUrl(data.url);
+            const mediaUrl = local ? offlineAudioSource(local, navigator.onLine) : apiUrl(data.url);
+            if (mediaUrl.startsWith("blob:")) audioObjectUrl.current = mediaUrl;
+            media.src = mediaUrl;
             media.playbackRate = playbackRate.current;
             setState("loading");
-            if (reuse) discardPrefetch(warm);
             warmNext(data.next);
         } catch (failure) {
             if (controller.signal.aborted) return;

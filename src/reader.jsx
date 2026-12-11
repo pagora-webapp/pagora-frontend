@@ -354,7 +354,6 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
 
     function startAudio(offset) {
         if (!signedIn || !ready) return;
-        if (chapter.offline || session.offline || !navigator.onLine) return toast("联网后可以听书");
         if (chapterIndex < 0 || !textLength) return toast("此页没有可朗读的正文");
         const from = offset ?? pageStart();
         if (from === null) return toast("此页没有可朗读的正文");
