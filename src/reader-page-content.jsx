@@ -73,7 +73,7 @@ function sectionsOf(text, letters, headings, toc, chapter) {
 const noAudio = [];
 
 const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes = [], marks, showMarks, cornerQuotes, focus,
-    contentRef, path, owner, viewport, ready, measuring, activeSentence, waitingSentence, audioRanges = noAudio}) {
+    contentRef, path, owner, viewport, ready, measuring, activeSentence, waitingSentence, listening, audioRanges = noAudio}) {
     const {text, headings = [], images} = chapter;
     const display = cornerQuotes ? asCornerQuotes(text) : text;
     const letters = Array.from(display);
@@ -81,7 +81,7 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
         notes.filter(note => (showMarks || note.own) && note.end > note.start).map(note => [note.start, note.end]);
     let nextImage = 0;
     const paragraphs = sectionsOf(text, letters, headings, toc, chapter.number);
-    return <div className="chapter-text" id={measuring ? undefined : "chapter-text"} ref={contentRef}>{paragraphs.map(({start, end, separator, pageBreak}, index) => {
+    return <div className="chapter-text" data-listening={listening || undefined} id={measuring ? undefined : "chapter-text"} ref={contentRef}>{paragraphs.map(({start, end, separator, pageBreak}, index) => {
         const positions = new Map();
         while (images[nextImage] && (images[nextImage].offset < end || index === paragraphs.length - 1)) {
             const image = images[nextImage];
@@ -125,9 +125,7 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
                             }
                         }}>{word}</mark> : word;
             }
-            const covers = range => range.start <= from && range.end >= to;
-            const explicitState = audio.find(range => range.state !== "preparing" && covers(range))?.state;
-            const audioState = explicitState ?? (audio.some(covers) ? "preparing" : null);
+            const audioState = audio.find(range => range.start <= from && range.end >= to)?.state;
             return <Fragment key={from}>{positions.get(from)}{audioState ?
                 <span data-audio-state={audioState} className={audioState === "playing" ? "reading-aloud" : undefined}>{fragment}</span> : fragment}</Fragment>;
         });

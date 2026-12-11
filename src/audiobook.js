@@ -22,28 +22,30 @@ const wait = (milliseconds, signal) => new Promise((resolve, reject) => {
     signal.addEventListener("abort", cancel, {once: true});
 });
 
-async function requestTrack(path, position, signal, prefetch, onPreparing) {
+const positionKey = ({chapter, offset}) => `${chapter}:${offset}`;
+
+function askTrack(path, position, signal, prefetch = false) {
+    return api(`${path}chapters/${position.chapter}/audio/`, {
+        method: "POST", data: {at: position.offset, sentence: true, aligned: true, prepareNext: !prefetch, prefetch}, signal,
+    });
+}
+
+async function requestTrack(path, position, signal, prefetch, onPlan) {
     const deadline = Date.now() + 720000;
     while (Date.now() < deadline) {
-        const result = await api(`${path}chapters/${position.chapter}/audio/`, {
-            method: "POST", data: {at: position.offset, sentence: true, aligned: true, prepareNext: !prefetch, prefetch},
-            signal,
-        });
+        const result = await askTrack(path, position, signal, prefetch);
         signal.throwIfAborted();
+        if (Array.isArray(result.upcoming)) onPlan?.(result.upcoming);
         if (result.state === "ready") return result;
         if (result.state !== "preparing") break;
-        if (Number.isInteger(result.start) && result.end > result.start) onPreparing(result);
-        await wait(Math.max(1, Math.min(result.retryAfter || 5, 15)) * 1000, signal);
+        const seconds = Math.max(1, Math.min(result.retryAfter || 5, 15));
+        await wait((prefetch ? Math.max(5, seconds) : seconds) * 1000, signal);
     }
     throw new Error("音频暂未生成，请稍后重试。");
 }
 
 function cueIndex(track, time) {
     return Math.max(0, track.cues?.findLastIndex(cue => cue.time <= time) ?? 0);
-}
-
-function coversPosition(range, {chapter, offset}) {
-    return range?.chapter === chapter && range.start <= offset && offset < range.end;
 }
 
 function characterAt(track, duration, time) {
@@ -76,17 +78,18 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     const [rate, setRate] = useState(() => readRate(key));
     const [track, setTrack] = useState(null);
     const [state, setState] = useState(resume ? "paused" : "idle");
+    const [buffering, setBuffering] = useState(false);
     const [error, setError] = useState("");
     const [readyRanges, setReadyRanges] = useState({});
-    const [foregroundRange, setForegroundRange] = useState(null);
-    const [backgroundRange, setBackgroundRange] = useState(null);
+    const [pendingAhead, setPendingAhead] = useState(null);
     const [time, setTime] = useState(resume?.time ?? 0);
     const [duration, setDuration] = useState(0);
     const [sleep, setSleep] = useState(0);
     const audio = useRef(null);
     const audioObjectUrl = useRef(null);
     const request = useRef(null);
-    const prefetch = useRef(null);
+    const prefetch = useRef(new Map());
+    const planRequest = useRef(null);
     const seeking = useRef(null);
     const playing = useRef(null);
     const wantsPlayback = useRef(false);
@@ -105,17 +108,24 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         const media = audio.current;
         const checkpoint = () => storeCheckpoint(media, true);
         const onHidden = () => { if (document.hidden) checkpoint(); };
-        const onOnline = () => warmNext(playing.current?.next);
+        const onOnline = () => {
+            const current = playing.current;
+            if (current) refreshWindow(current, requestedPosition.current);
+        };
+        const onOffline = () => warmWindow([]);
         window.addEventListener("pagehide", checkpoint);
         window.addEventListener("online", onOnline);
+        window.addEventListener("offline", onOffline);
         document.addEventListener("visibilitychange", onHidden);
         return () => {
             checkpoint();
             window.removeEventListener("pagehide", checkpoint);
             window.removeEventListener("online", onOnline);
+            window.removeEventListener("offline", onOffline);
             document.removeEventListener("visibilitychange", onHidden);
             request.current?.abort();
-            prefetch.current?.controller.abort();
+            planRequest.current?.abort();
+            for (const warm of prefetch.current.values()) warm.controller.abort();
             clearAudio(media);
         };
     }, [key]);
@@ -173,31 +183,65 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         });
     }
 
-    function warmNext(next) {
-        if (!next || prefetch.current || !navigator.onLine || (deadline.current && deadline.current <= Date.now())) return;
+    function publishPending() {
+        const next = [...prefetch.current.values()].find(warm => !warm.local && !warm.data && !warm.failed);
+        setPendingAhead(previous => next && previous && positionKey(previous) === positionKey(next.position) ?
+            previous : next?.position ?? null);
+    }
+
+    function warmClip(position) {
         const controller = new AbortController();
         const {signal} = controller;
-        const warm = {position: next, controller, local: null, data: null, download: null};
-        prefetch.current = warm;
-        readOfflineAudio(userId, book.id, next).then(async local => {
+        const warm = {position, controller, local: null, data: null, download: null, failed: false};
+        readOfflineAudio(userId, book.id, position).then(async local => {
             signal.throwIfAborted();
             if (local) {
                 warm.local = local;
                 noteReady(local.track);
+                publishPending();
                 return;
             }
-            const data = await requestTrack(path, next, signal, true, setBackgroundRange);
+            const data = await requestTrack(path, position, signal, true);
             signal.throwIfAborted();
-            noteReady(data);
-            setBackgroundRange(null);
             warm.data = data;
-            warm.download = downloadAudio(userId, book.id, next, data, apiUrl(data.url), signal).catch(() => null);
+            noteReady(data);
+            publishPending();
+            warm.download = downloadAudio(userId, book.id, position, data, apiUrl(data.url), signal).catch(() => null);
             warm.local = await warm.download;
         }).catch(() => {
-            if (prefetch.current !== warm) return;
-            prefetch.current = null;
-            setBackgroundRange(null);
+            if (signal.aborted) return;
+            warm.failed = true;
+            publishPending();
         });
+        return warm;
+    }
+
+    function warmWindow(positions) {
+        const previous = prefetch.current;
+        const plan = new Map();
+        const canWarm = navigator.onLine && (!deadline.current || deadline.current > Date.now());
+        if (canWarm) {
+            for (const position of positions.filter(Boolean).slice(0, 5)) {
+                const key = positionKey(position);
+                if (!plan.has(key)) plan.set(key, previous.get(key) ?? warmClip(position));
+            }
+        }
+        for (const [key, warm] of previous) if (!plan.has(key)) warm.controller.abort();
+        prefetch.current = plan;
+        publishPending();
+    }
+
+    function refreshWindow(track, position) {
+        if (!position || !navigator.onLine) return;
+        planRequest.current?.abort();
+        const controller = new AbortController();
+        planRequest.current = controller;
+        for (const [key, warm] of prefetch.current) if (warm.failed) prefetch.current.delete(key);
+        const retained = [...prefetch.current.values()].map(warm => warm.position);
+        warmWindow([track.next, ...retained]);
+        askTrack(path, position, controller.signal).then(result => {
+            if (!controller.signal.aborted && playing.current === track && Array.isArray(result.upcoming)) warmWindow(result.upcoming);
+        }).catch(() => {});
     }
 
     function updateTime(value) {
@@ -223,10 +267,8 @@ export function useAudiobook(path, book, userId, resumeDevice) {
     function stop() {
         request.current?.abort();
         request.current = null;
-        prefetch.current?.controller.abort();
-        prefetch.current = null;
-        setForegroundRange(null);
-        setBackgroundRange(null);
+        planRequest.current?.abort();
+        warmWindow([]);
         playing.current = null;
         seeking.current = null;
         wantsPlayback.current = false;
@@ -277,15 +319,15 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         if (!position) return;
         request.current?.abort();
         wantsPlayback.current = true;
-        const warm = prefetch.current;
+        planRequest.current?.abort();
+        const key = positionKey(position);
+        const warm = prefetch.current.get(key);
         const next = playing.current?.next;
-        const continuing = next?.chapter === position.chapter && next.offset === position.offset;
-        prefetch.current = null;
-        setForegroundRange(range => coversPosition(range, position) ? range :
-            coversPosition(backgroundRange, position) ? backgroundRange : null);
-        setBackgroundRange(null);
-        const reuse = (warm?.local || warm?.data) && warm.position.chapter === position.chapter &&
-            warm.position.offset === position.offset;
+        const continuing = next && positionKey(next) === key;
+        prefetch.current.delete(key);
+        if (!continuing) warmWindow([]);
+        else publishPending();
+        const reuse = Boolean(warm?.local || warm?.data);
         if (!reuse) warm?.controller.abort();
         const controller = reuse ? warm.controller : new AbortController();
         request.current = controller;
@@ -298,6 +340,7 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         clearAudio(media);
         if (unlock) unlockPlayback(media);
         setState("preparing");
+        setBuffering(false);
         setError("");
         updateTime(0);
         setDuration(0);
@@ -305,10 +348,10 @@ export function useAudiobook(path, book, userId, resumeDevice) {
             let local = reuse ? warm.local ?? await warm.download : await readOfflineAudio(userId, book.id, position);
             if (controller.signal.aborted) return;
             if (!local && !navigator.onLine) throw new Error("这段音频尚未下载，联网后可以继续听书。");
-            const data = local?.track ?? (reuse ? warm.data : await requestTrack(path, position, controller.signal, false, setForegroundRange));
+            const fromCache = Boolean(local || reuse);
+            const data = local?.track ?? (reuse ? warm.data : await requestTrack(path, position, controller.signal, false, warmWindow));
             if (controller.signal.aborted) return;
             noteReady(data);
-            setForegroundRange(null);
             if (continuing && !local && !reuse && !controller.signal.aborted) {
                 local = await downloadAudio(userId, book.id, position, data, apiUrl(data.url), controller.signal).catch(() => null);
             }
@@ -324,11 +367,11 @@ export function useAudiobook(path, book, userId, resumeDevice) {
             media.playbackRate = playbackRate.current;
             request.current = null;
             setState(wantsPlayback.current ? "loading" : "paused");
-            warmNext(data.next);
+            if (fromCache) refreshWindow(data, position);
+            else warmWindow(data.upcoming ?? [data.next]);
         } catch (failure) {
             if (controller.signal.aborted) return;
             request.current = null;
-            setForegroundRange(null);
             wantsPlayback.current = false;
             setState("error");
             setError(failure.message);
@@ -421,9 +464,10 @@ export function useAudiobook(path, book, userId, resumeDevice) {
         return {chapter: track.chapter, offset: cue.start, end: cue.end};
     }, [track, index]);
     const cursor = track ? characterAt(track, duration, time) : position?.offset;
-    const waiting = state === "preparing" || state === "loading" ? requestedPosition.current : null;
+    const waiting = state === "preparing" || state === "loading" ? requestedPosition.current :
+        state === "playing" && buffering ? position : null;
     return {start, stop, play, pause, retry, state, error, cursor, position,
-        waiting, readyRanges, foregroundRange, backgroundRange,
+        waiting, readyRanges, pendingAhead,
         rate, setRate: value => setRate(Number(value.toFixed(2))), sleep, chooseSleep,
         audioProps: {
             ref: audio, preload: "metadata", playsInline: true,
@@ -434,8 +478,12 @@ export function useAudiobook(path, book, userId, resumeDevice) {
             },
             onPlaying: () => {
                 if (!playing.current) return;
+                setBuffering(false);
                 if (wantsPlayback.current) setState("playing");
                 else audio.current.pause();
+            },
+            onWaiting: () => {
+                if (playing.current && wantsPlayback.current && state === "playing") setBuffering(true);
             },
             onPause: () => {
                 if (playing.current && seeking.current === null && audio.current.paused && !audio.current.ended) {

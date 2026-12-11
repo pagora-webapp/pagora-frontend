@@ -82,8 +82,8 @@ function RateControl({rate, onChange}) {
 
 export function AudiobookControl({player, onStart}) {
     const {state} = player;
-    const pending = state === "preparing" || state === "loading";
-    const playing = state === "playing";
+    const pending = Boolean(player.waiting);
+    const playing = state === "playing" && !pending;
     const active = pending || playing;
     const label = active ? "暂停听书" : state === "paused" ? "继续听书" : state === "error" ? "重试听书" : "听书";
     const action = active ? player.pause : state === "paused" ? player.play : state === "error" ? player.retry : onStart;

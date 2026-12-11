@@ -68,29 +68,20 @@
 .chapter-text mark { color: inherit; cursor: pointer; background: none; line-height: inherit;
     text-decoration: underline dashed var(--reader-mark) 1px; text-underline-offset: .23em; text-decoration-skip-ink: none; }
 .chapter-text mark:is(:hover, :focus-visible) { text-decoration-thickness: 2px; }
-.chapter-text [data-audio-state] { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.chapter-text [data-audio-state="ready"] {
-    background: linear-gradient(color-mix(in srgb, var(--reader-green) 11%, transparent) 0 0) 0 91% / 100% .16em no-repeat;
-}
-.chapter-text [data-audio-state="preparing"] {
-    background: radial-gradient(circle, color-mix(in srgb, var(--reader-muted) 23%, transparent) .6px, transparent .9px)
-        0 91% / 5px 2px repeat-x;
-}
+.chapter-text[data-listening] { color: color-mix(in srgb, var(--reader-ink) 75%, var(--reader-surface)); }
+.chapter-text [data-audio-state="ready"] { color: var(--reader-ink); }
 .chapter-text [data-audio-state="waiting"] {
-    background:
-        linear-gradient(90deg, transparent, color-mix(in srgb, var(--reader-green) 32%, transparent), transparent)
-            150% 91% / 48% .15em no-repeat,
-        linear-gradient(color-mix(in srgb, var(--reader-green) 13%, transparent) 0 0) 0 91% / 100% .15em no-repeat;
-    animation: reader-audio-wait 2s ease-in-out infinite;
+    color: color-mix(in srgb, var(--reader-ink) 88%, var(--reader-surface));
+    animation: reader-audio-wait 1.9s ease-in-out infinite alternate;
 }
 @keyframes reader-audio-wait {
-    from { background-position-x: -100%, 0; }
-    to { background-position-x: 200%, 0; }
+    from { color: color-mix(in srgb, var(--reader-ink) 72%, var(--reader-surface)); }
+    to { color: var(--reader-ink); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .chapter-text [data-audio-state="waiting"] { animation: none; background-position-x: 50%, 0; }
+    .chapter-text [data-audio-state="waiting"] { animation: none; }
 }
-.reading-aloud { background-color: color-mix(in srgb, var(--reader-green) 21%, transparent); border-radius: 2px; }
+.reading-aloud { color: var(--reader-green); }
 
 .note-tabs { display: grid; grid-template-columns: repeat(3,1fr); border-bottom: 1px solid var(--reader-line); margin: 4px 0 10px; }
 .note-tabs button { padding: 8px 0; color: var(--reader-muted); border-bottom: 2px solid transparent; }

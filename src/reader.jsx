@@ -96,7 +96,7 @@ function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source,
     const useRequested = chapter && (device || !chapter.navigation || params.has("at") || params.has("note"));
     const start = data.readingStart;
     const chapterNo = useRequested ? chapter.number : start?.chapter ?? readable[0]?.number;
-    const spoken = audiobook.state === "playing" ? audiobook.position : null;
+    const spoken = audiobook.state === "playing" && !audiobook.waiting ? audiobook.position : null;
     const listeningPosition = spoken ?? audiobook.waiting;
     useEffect(() => {
         if (audiobook.error) toast(audiobook.error);
@@ -192,21 +192,28 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
     const finalSpread = ready && chapterIndex >= 0 && !next && page + breadth >= status.total;
     const activeSentence = spoken?.chapter === chapter.number ? spoken : null;
-    const audioRanges = useAudioCoverage(path, owner, book.id, chapter.number, audiobook);
-    const waitingOffset = audiobook.waiting?.chapter === chapter.number ? audiobook.waiting.offset : null;
+    const listening = audiobook.state === "playing" || Boolean(audiobook.waiting);
+    const audioRanges = useAudioCoverage(path, owner, book.id, chapter.number, audiobook.readyRanges[chapter.number], listening);
+    const upcoming = audiobook.waiting ?? (listening ? audiobook.pendingAhead : null);
+    const waitingOffset = upcoming?.chapter === chapter.number ? upcoming.offset : null;
+    const foregroundWait = Boolean(audiobook.waiting);
+    const bufferingCue = foregroundWait && audiobook.state === "playing" && waitingOffset !== null ? audiobook.waiting : null;
+    const bufferingCursor = bufferingCue ? audiobook.cursor : null;
     const waitingSentence = useMemo(() => {
         if (waitingOffset === null) return null;
+        if (bufferingCue) return {...bufferingCue, cursor: bufferingCursor ?? waitingOffset};
         const letters = Array.from(chapter.text);
         let cursor = waitingOffset;
         while (cursor < letters.length && !letters[cursor].trim()) cursor++;
         if (cursor === letters.length) return null;
+        if (!foregroundWait && audioRanges.some(range => range.start <= cursor && cursor < range.end)) return null;
         const sentence = sentenceAt(chapter.text, cursor);
-        return sentence && {offset: sentence.start, end: sentence.end, cursor};
-    }, [chapter.text, waitingOffset]);
+        return sentence && {offset: foregroundWait ? sentence.start : Math.max(sentence.start, cursor), end: sentence.end, cursor};
+    }, [chapter.text, waitingOffset, foregroundWait, audioRanges, bufferingCue, bufferingCursor]);
 
     useLayoutEffect(() => {
-        if (ready && waitingSentence) followSentence(waitingSentence, waitingSentence.cursor);
-    }, [ready, waitingSentence, status.geometry?.key]);
+        if (ready && foregroundWait && waitingSentence) followSentence(waitingSentence, waitingSentence.cursor);
+    }, [ready, foregroundWait, waitingSentence, status.geometry?.key]);
 
     useLayoutEffect(() => {
         window.scrollTo(0, 0);
@@ -225,7 +232,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
     }, [chapter]);
 
     useEffect(() => {
-        if (!ready || waitingSentence) return;
+        if (!ready || foregroundWait) return;
         anchor.current.page = folio.first ?? undefined;
         if (initialPositionSaved.current) return;
         initialPositionSaved.current = true;
@@ -240,7 +247,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
             }).catch(error => toast(message(error)));
         }
     }, [ready, folio.first, book, params, explicitOffset, chapters, chapter.number, originOffset, originIllustration,
-        tracking, updateBook, save, toast, owner, device, activeSentence, waitingSentence]);
+        tracking, updateBook, save, toast, owner, device, activeSentence, foregroundWait]);
 
     const goToPage = useCallback(position => {
         if (!position) return;
@@ -397,7 +404,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
         style={{"--reading-size": `${settings.size}px`, "--reading-spacing": settings.spacing}}>
         <ReadingSpread book={book} chapter={chapter} toc={toc} folio={folio} probe={probe} activateSystemFont={activateSystemFont}
             signedIn={signedIn}
-            activeSentence={activeSentence} waitingSentence={waitingSentence} audioRanges={audioRanges}
+            activeSentence={activeSentence} waitingSentence={waitingSentence} audioRanges={audioRanges} listeningText={listening}
             status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
             path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
             select={selectedAction} previous={previous} next={next}
