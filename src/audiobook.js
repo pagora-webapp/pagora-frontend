@@ -22,16 +22,20 @@ const wait = (milliseconds, signal) => new Promise((resolve, reject) => {
 });
 
 async function requestTrack(path, position, signal) {
-    const deadline = Date.now() + 240000;
+    const deadline = Date.now() + 720000;
     while (Date.now() < deadline) {
         const result = await api(`${path}chapters/${position.chapter}/audio/`, {
-            method: "POST", data: {at: position.offset, sentence: true}, signal,
+            method: "POST", data: {at: position.offset, sentence: true, aligned: true}, signal,
         });
         if (result.state === "ready") return result;
         if (result.state !== "preparing") break;
         await wait(Math.max(1, Math.min(result.retryAfter || 5, 15)) * 1000, signal);
     }
     throw new Error("音频暂未生成，请稍后重试。");
+}
+
+function cueIndex(track, time) {
+    return Math.max(0, track.cues?.findLastIndex(cue => cue.time <= time) ?? 0);
 }
 
 function readSettings(key) {
@@ -190,12 +194,12 @@ export function useAudiobook(path, book, userId) {
             }
             playing.current = data;
             seeking.current = position.voice === narrator && position.start === data.start && Number.isFinite(position.time) ?
-                position.time : 0;
+                position.time : (data.cues?.find(cue => cue.end > position.offset) ?? data.cues?.at(-1))?.time ?? 0;
             setTrack(data);
             media.src = apiUrl(data.url);
             media.playbackRate = playbackRate.current;
             setState("loading");
-            warmNext(data.next);
+            if (!data.hasTiming) warmNext(data.next);
         } catch (failure) {
             if (controller.signal.aborted) return;
             setState("error");
@@ -219,8 +223,9 @@ export function useAudiobook(path, book, userId) {
     function onTime() {
         const media = audio.current;
         const current = playing.current;
-        if (!current || seeking.current) return;
+        if (!current || seeking.current !== null) return;
         setTime(media.currentTime);
+        if (current.hasTiming && (media.duration - media.currentTime) / media.playbackRate <= 320) warmNext(current.next);
         if (sleep && deadline.current <= Date.now()) {
             media.pause();
             chooseSleep(0);
@@ -245,6 +250,18 @@ export function useAudiobook(path, book, userId) {
         setTime(media.currentTime);
     }
 
+    function adjacent(direction) {
+        const current = playing.current;
+        if (!current) return;
+        const cue = current.cues?.[cueIndex(current, audio.current.currentTime) + direction];
+        if (cue) {
+            seek(cue.time);
+            if (audio.current.paused) play();
+        } else {
+            start(direction < 0 ? current.previous : current.next);
+        }
+    }
+
     function retry() {
         const current = playing.current;
         const position = current ? {
@@ -259,8 +276,8 @@ export function useAudiobook(path, book, userId) {
         navigator.mediaSession.metadata = new MediaMetadata({title: book.title, artist: book.author, album: track.title});
         reportMediaAction("play", play);
         reportMediaAction("pause", () => audio.current?.pause());
-        reportMediaAction("previoustrack", track.previous ? () => start(track.previous) : null);
-        reportMediaAction("nexttrack", track.next ? () => start(track.next) : null);
+        reportMediaAction("previoustrack", track.previous || track.hasTiming ? () => adjacent(-1) : null);
+        reportMediaAction("nexttrack", track.next || track.hasTiming ? () => adjacent(1) : null);
         reportMediaAction("seekto", event => seek(event.seekTime));
         return () => {
             navigator.mediaSession.metadata = null;
@@ -268,9 +285,17 @@ export function useAudiobook(path, book, userId) {
         };
     }, [track, book]);
 
-    const position = useMemo(() => track && {chapter: track.chapter, offset: track.start, end: track.end}, [track]);
+    const index = track ? cueIndex(track, time) : 0;
+    const position = useMemo(() => {
+        if (!track) return null;
+        const cue = track.cues?.[index] ?? track;
+        return {chapter: track.chapter, offset: cue.start, end: cue.end};
+    }, [track, index]);
     return {start, stop, play, retry, state, error,
-        track, position, time, duration, seek, rate, setRate, sleep, chooseSleep,
+        track, position, time, duration, seek, adjacent,
+        hasPrevious: Boolean(track?.previous || index > 0),
+        hasNext: Boolean(track?.next || track?.cues?.[index + 1]),
+        rate, setRate, sleep, chooseSleep,
         pause: () => audio.current.pause(),
         audioProps: {
             ref: audio, preload: "metadata", playsInline: true,

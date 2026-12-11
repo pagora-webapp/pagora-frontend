@@ -86,16 +86,16 @@ export function AudiobookSheet({player, book, chapter, wide, close, navigateTo, 
                 <h3>{title}</h3>
             </header>
             <div className="listen-timeline">
-                <Slider label="本句播放位置" max={duration || 1} value={hasTrack ? Math.min(time, duration) : 0}
+                <Slider label={track?.hasTiming ? "本段播放位置" : "本句播放位置"} max={duration || 1} value={hasTrack ? Math.min(time, duration) : 0}
                     valueText={clock(time)} disabled={!hasTrack} onChange={player.seek} continuous/>
                 <div><span>{clock(time)}</span><span>{hasTrack ? clock(duration) : "–:––"}</span></div>
             </div>
             <div className="listen-transport">
-                <button type="button" className="listen-skip" aria-label="上一句" disabled={!track?.previous}
-                    onClick={() => player.start(track.previous)}><Icon name="prev" size={23}/></button>
+                <button type="button" className="listen-skip" aria-label="上一句" disabled={!player.hasPrevious}
+                    onClick={() => player.adjacent(-1)}><Icon name="prev" size={23}/></button>
                 <PlaybackButton player={player}/>
-                <button type="button" className="listen-skip" aria-label="下一句" disabled={!track?.next}
-                    onClick={() => player.start(track.next)}><Icon name="next" size={23}/></button>
+                <button type="button" className="listen-skip" aria-label="下一句" disabled={!player.hasNext}
+                    onClick={() => player.adjacent(1)}><Icon name="next" size={23}/></button>
             </div>
             <p className="listen-status" role={error ? "alert" : "status"}>{error || statusText(player) || "正在朗读"}</p>
             <div className="listen-settings">
