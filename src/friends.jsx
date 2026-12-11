@@ -40,10 +40,13 @@ export function FriendsPage({view}) {
         return () => clearInterval(timer);
     }, []);
     const filter = views.some(([id]) => id === view) ? view : "activity";
+    const retry = () => setRefresh(value => value + 1);
     const {data, error} = useResource(session.user ? `/api/friends/?refresh=${refresh}` : null);
     const canLogin = session.frienden || session.demo;
     const hasConnections = data?.spaces.some(space => space.status === "connected");
-    const needsAttention = data?.available && data.spaces.some(space => space.status !== "connected");
+    const unavailable = data?.available && data.spaces.some(space => space.status === "unavailable");
+    const needsAttention = data?.available && data.spaces.some(space =>
+        ["rebind", "expired", "permission"].includes(space.status));
     const spaceNames = new Map(data?.spaces.map(space => [space.space, space.name || space.space]));
     const activity = data?.activity.filter(item => filter !== "together" || !item.own && item.sameBook);
     const friends = new Map(data?.friends.map(friend => [friend.id, friend]));
@@ -53,19 +56,26 @@ export function FriendsPage({view}) {
         {!session.user ? <Empty icon="users" title="登录后查看好友的阅读动态">
             {canLogin && <button type="button" className="button primary" onClick={() => askLogin()}>登录页间</button>}
         </Empty> : error ? <Empty title="暂时无法读取好友圈"><p>{message(error)}</p>
-            <button className="button" onClick={() => setRefresh(value => value + 1)}>重试</button></Empty> :
+            <button className="button" onClick={retry}>重试</button></Empty> :
             !data ? <p className="muted" role="status">正在同步好友圈…</p> : <>
                 <nav className="view-tabs" aria-label="好友圈视图">{views.map(([id, label]) =>
                     <Link key={id} href={viewLink("/friends/", id, "activity")} aria-current={id === filter ? "page" : undefined}>
-                        {label}{id === "people" && <span>{people.length}</span>}
+                        {label}{id === "people" && (!unavailable || people.length > 0) && <span>{people.length}</span>}
                     </Link>)}</nav>
-                {needsAttention && hasConnections && <p className="friends-sync">
-                    <span>部分好友动态待同步</span>
+                {unavailable && (hasConnections || filter === "activity") && <p className="friends-sync" role="status">
+                    <span>{hasConnections ? "部分空间暂时无法同步好友" : "暂时无法同步好友"}</span>
+                    <button className="text-link" onClick={retry}>重试</button>
+                </p>}
+                {needsAttention && (hasConnections || filter === "activity") && <p className="friends-sync">
+                    <span>{hasConnections ? "部分空间需要检查授权" : "好友空间需要检查授权"}</span>
                     <button className="text-link" onClick={() => openAccount("frienden")}>管理连接 <Icon name="next" size={15}/></button>
                 </p>}
                 <section aria-label={views.find(([id]) => id === filter)[1]}>
-                    {filter !== "activity" && data.available && !hasConnections && !people.length ?
-                        <Empty icon="users" title="连接 Frienden 空间后即可查看好友">
+                    {filter !== "activity" && unavailable && !hasConnections ?
+                        <Empty icon="users" title="暂时无法同步好友">
+                            <button className="button primary" onClick={retry}>重试</button>
+                        </Empty> : filter !== "activity" && data.available && !hasConnections && !people.length ?
+                        <Empty icon="users" title={needsAttention ? "检查空间授权后即可查看好友" : "连接 Frienden 空间后即可查看好友"}>
                             <button className="button primary" onClick={() => openAccount("frienden")}>前往好友与空间</button>
                         </Empty> :
                     filter === "people" ? people.length ? <ul className="friends-roster">{people.map(friend =>
