@@ -128,7 +128,7 @@ function Folio({folio, ready, showMenu, showContents, listening, previous, next,
 
 export function ReadingSpread({book, chapter, toc, folio, probe, status, finish, signedIn,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
-    listening, exitReader, showContents, showSettings, activateSystemFont, activeSentence}) {
+    listening, exitReader, showContents, showSettings, activateSystemFont, activeSentence, waitingSentence, audioRanges}) {
     const {page, total, breadth, ready, fontProgress} = status;
     const selection = useReaderSelection(content, viewport);
     const gestures = usePageInteraction(flip, showMenu, selection);
@@ -155,7 +155,8 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
                 <div className="reader-scroll-extent" aria-hidden="true"/>
                 <ChapterColumns columnsRef={columns} chapter={chapter} toc={toc} notes={rows} marks={marks}
                     contentRef={content} showMarks={settings.showMarks} cornerQuotes={settings.cornerQuotes}
-                    focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready} activeSentence={activeSentence}/>
+                    focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready}
+                    activeSentence={activeSentence} waitingSentence={waitingSentence} audioRanges={audioRanges}/>
             </div>
             {probe}
             <button type="button" className="reader-turn reader-turn-next icon-button" aria-label="下一页"

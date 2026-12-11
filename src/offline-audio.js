@@ -16,6 +16,20 @@ export async function clearOfflineAudio(owner) {
 
 const chapterRoot = (book, chapter) => `${location.origin}${entryRoot}${book}/${chapter}/`;
 
+export async function offlineAudioRanges(owner, book, chapter) {
+    const cache = await openCache(owner);
+    if (!cache) return [];
+    const root = chapterRoot(book, chapter);
+    const keys = (await cache.keys()).filter(request => request.url.startsWith(root));
+    const clips = await Promise.all(keys.map(request => cache.match(request)));
+    return clips.flatMap(clip => {
+        const metadata = clip?.headers.get(trackHeader);
+        if (!metadata) return [];
+        const {start, end} = JSON.parse(decodeURIComponent(metadata));
+        return [{start, end, state: "ready"}];
+    });
+}
+
 export async function readOfflineAudio(owner, book, position) {
     try {
         const cache = await openCache(owner);

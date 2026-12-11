@@ -87,7 +87,7 @@ export function AudiobookControl({player, onStart}) {
     const active = pending || playing;
     const label = active ? "暂停听书" : state === "paused" ? "继续听书" : state === "error" ? "重试听书" : "听书";
     const action = active ? player.pause : state === "paused" ? player.play : state === "error" ? player.retry : onStart;
-    const title = pending ? (state === "preparing" ? "正在生成朗读音频，点击暂停" : "正在加载音频，点击暂停") : label;
+    const title = pending ? "正在获取音频，点击暂停" : label;
     return <div className="listen-controls">
         <button type="button" className="listen-entry" data-state={state} aria-label={label}
             title={title} onClick={action}>

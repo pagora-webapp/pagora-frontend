@@ -70,8 +70,10 @@ function sectionsOf(text, letters, headings, toc, chapter) {
     });
 }
 
+const noAudio = [];
+
 const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes = [], marks, showMarks, cornerQuotes, focus,
-    contentRef, path, owner, viewport, ready, measuring, activeSentence}) {
+    contentRef, path, owner, viewport, ready, measuring, activeSentence, waitingSentence, audioRanges = noAudio}) {
     const {text, headings = [], images} = chapter;
     const display = cornerQuotes ? asCornerQuotes(text) : text;
     const letters = Array.from(display);
@@ -91,9 +93,14 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
             nextImage++;
         }
         const active = ranges.filter(([from, to]) => from < end && to > start);
-        const spoken = activeSentence && activeSentence.offset < end && activeSentence.end > start ?
-            [Math.max(start, activeSentence.offset), Math.min(end, activeSentence.end)] : null;
-        const breaks = [...new Set([start, end, ...positions.keys(), ...(spoken || []), ...active.flatMap(([from, to]) =>
+        const audio = separator ? [] : audioRanges.filter(range => range.start < end && range.end > start);
+        for (const [sentence, state] of [[activeSentence, "playing"], [waitingSentence, "waiting"]]) {
+            if (!separator && sentence && sentence.offset < end && sentence.end > start) {
+                audio.unshift({start: sentence.offset, end: sentence.end, state});
+            }
+        }
+        const boundaries = [...active, ...audio.map(range => [range.start, range.end])];
+        const breaks = [...new Set([start, end, ...positions.keys(), ...boundaries.flatMap(([from, to]) =>
             [Math.max(start, from), Math.min(end, to)])])].sort((a, b) => a - b);
         const pieces = breaks.map((from, step) => {
             const to = breaks[step + 1];
@@ -118,8 +125,11 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
                             }
                         }}>{word}</mark> : word;
             }
-            const highlight = spoken && !separator && to !== undefined && from >= spoken[0] && to <= spoken[1];
-            return <Fragment key={from}>{positions.get(from)}{highlight ? <span className="reading-aloud">{fragment}</span> : fragment}</Fragment>;
+            const covers = range => range.start <= from && range.end >= to;
+            const explicitState = audio.find(range => range.state !== "preparing" && covers(range))?.state;
+            const audioState = explicitState ?? (audio.some(covers) ? "preparing" : null);
+            return <Fragment key={from}>{positions.get(from)}{audioState ?
+                <span data-audio-state={audioState} className={audioState === "playing" ? "reading-aloud" : undefined}>{fragment}</span> : fragment}</Fragment>;
         });
         if (separator) return <Fragment key={index}>{pieces}</Fragment>;
         const heading = headings.find(item => item.start < end && item.end > start);

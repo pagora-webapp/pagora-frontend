@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {api, bookURL, urlFor} from "./api";
+import {useAudioCoverage} from "./audio-coverage";
 import {useAudiobook} from "./audiobook";
 import {AudiobookControl} from "./audiobook-player";
 import {useBookPagination} from "./book-pagination";
@@ -11,6 +12,7 @@ import {ReaderPanels} from "./reader-panels";
 import {localReadingPosition, readingPercentage, useReadingProgress} from "./reader-progress";
 import {readDevicePosition, rememberDevicePosition} from "./reading-session";
 import {ReadingSpread} from "./reader-spread";
+import {sentenceAt} from "./reader-text";
 import {locateEntry} from "./reader-toc";
 import {useSpreadTurn} from "./reader-turn";
 import {useResource} from "./resource";
@@ -95,16 +97,17 @@ function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source,
     const start = data.readingStart;
     const chapterNo = useRequested ? chapter.number : start?.chapter ?? readable[0]?.number;
     const spoken = audiobook.state === "playing" ? audiobook.position : null;
+    const listeningPosition = spoken ?? audiobook.waiting;
     useEffect(() => {
         if (audiobook.error) toast(audiobook.error);
     }, [audiobook.error, toast]);
     useEffect(() => {
-        if (!spoken) return;
-        const key = `${spoken.chapter}:${spoken.offset}`;
+        if (!listeningPosition) return;
+        const key = `${listeningPosition.chapter}:${listeningPosition.offset}`;
         if (key === followed.current) return;
         followed.current = key;
-        if (spoken.chapter !== chapterNo) navigate(urlFor(bookId, spoken.chapter, spoken.offset));
-    }, [spoken?.chapter, spoken?.offset, chapterNo, bookId, navigate]);
+        if (listeningPosition.chapter !== chapterNo) navigate(urlFor(bookId, listeningPosition.chapter, listeningPosition.offset));
+    }, [listeningPosition, chapterNo, bookId, navigate]);
     if (chapterNo === undefined) return <PageError error={new Error("这本书还没有可读的章节。")}/>;
     const startOffset = !useRequested && chapterNo === start?.chapter ? start.offset : 0;
     return <>
@@ -189,6 +192,21 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
     const activePath = locateEntry(toc, chapter.number, visibleOffset)?.path ?? [];
     const finalSpread = ready && chapterIndex >= 0 && !next && page + breadth >= status.total;
     const activeSentence = spoken?.chapter === chapter.number ? spoken : null;
+    const audioRanges = useAudioCoverage(path, owner, book.id, chapter.number, audiobook);
+    const waitingOffset = audiobook.waiting?.chapter === chapter.number ? audiobook.waiting.offset : null;
+    const waitingSentence = useMemo(() => {
+        if (waitingOffset === null) return null;
+        const letters = Array.from(chapter.text);
+        let cursor = waitingOffset;
+        while (cursor < letters.length && !letters[cursor].trim()) cursor++;
+        if (cursor === letters.length) return null;
+        const sentence = sentenceAt(chapter.text, cursor);
+        return sentence && {offset: sentence.start, end: sentence.end, cursor};
+    }, [chapter.text, waitingOffset]);
+
+    useLayoutEffect(() => {
+        if (ready && waitingSentence) followSentence(waitingSentence, waitingSentence.cursor);
+    }, [ready, waitingSentence, status.geometry?.key]);
 
     useLayoutEffect(() => {
         window.scrollTo(0, 0);
@@ -207,7 +225,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
     }, [chapter]);
 
     useEffect(() => {
-        if (!ready) return;
+        if (!ready || waitingSentence) return;
         anchor.current.page = folio.first ?? undefined;
         if (initialPositionSaved.current) return;
         initialPositionSaved.current = true;
@@ -222,7 +240,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
             }).catch(error => toast(message(error)));
         }
     }, [ready, folio.first, book, params, explicitOffset, chapters, chapter.number, originOffset, originIllustration,
-        tracking, updateBook, save, toast, owner, device, activeSentence]);
+        tracking, updateBook, save, toast, owner, device, activeSentence, waitingSentence]);
 
     const goToPage = useCallback(position => {
         if (!position) return;
@@ -379,7 +397,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
         style={{"--reading-size": `${settings.size}px`, "--reading-spacing": settings.spacing}}>
         <ReadingSpread book={book} chapter={chapter} toc={toc} folio={folio} probe={probe} activateSystemFont={activateSystemFont}
             signedIn={signedIn}
-            activeSentence={activeSentence}
+            activeSentence={activeSentence} waitingSentence={waitingSentence} audioRanges={audioRanges}
             status={status} viewport={viewport} columns={columns} content={content} rows={rows} marks={marks} settings={settings}
             path={path} owner={session.user?.id} focusPassage={focusPassage} flip={flip} showMenu={showMenu}
             select={selectedAction} previous={previous} next={next}
