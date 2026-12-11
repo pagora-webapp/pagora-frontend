@@ -21,12 +21,13 @@ const wait = (milliseconds, signal) => new Promise((resolve, reject) => {
     signal.addEventListener("abort", cancel, {once: true});
 });
 
-async function requestTrack(path, position, signal) {
+async function requestTrack(path, position, signal, prepareNext = false) {
     const deadline = Date.now() + 720000;
     while (Date.now() < deadline) {
         const result = await api(`${path}chapters/${position.chapter}/audio/`, {
-            method: "POST", data: {at: position.offset, sentence: true, aligned: true}, signal,
+            method: "POST", data: {at: position.offset, sentence: true, aligned: true, prepareNext}, signal,
         });
+        prepareNext = false;
         if (result.state === "ready") return result;
         if (result.state !== "preparing") break;
         await wait(Math.max(1, Math.min(result.retryAfter || 5, 15)) * 1000, signal);
@@ -67,6 +68,7 @@ export function useAudiobook(path, book, userId) {
     const playing = useRef(null);
     const deadline = useRef(0);
     const requestedPosition = useRef(null);
+    const startedChapter = useRef(null);
     const playbackRate = useRef(rate);
     playbackRate.current = rate;
 
@@ -140,6 +142,7 @@ export function useAudiobook(path, book, userId) {
         setTime(0);
         setDuration(0);
         requestedPosition.current = null;
+        startedChapter.current = null;
         setState("idle");
         setError("");
         chooseSleep(0);
@@ -186,12 +189,15 @@ export function useAudiobook(path, book, userId) {
         setTime(0);
         setDuration(0);
         try {
-            const data = reuse ? await warm.promise : await requestTrack(path, position, controller.signal);
+            const prepareNext = startedChapter.current !== position.chapter;
+            const data = reuse ? await warm.promise : await requestTrack(path, position, controller.signal, prepareNext);
             if (controller.signal.aborted) return;
             if (!data) {
                 request.current = null;
                 return start(position);
             }
+            if (reuse && prepareNext) requestTrack(path, position, controller.signal, true).catch(() => {});
+            startedChapter.current = position.chapter;
             playing.current = data;
             seeking.current = position.voice === narrator && position.start === data.start && Number.isFinite(position.time) ?
                 position.time : (data.cues?.find(cue => cue.end > position.offset) ?? data.cues?.at(-1))?.time ?? 0;
