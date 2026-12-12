@@ -1,15 +1,24 @@
 import {useId, useLayoutEffect, useRef} from "react";
 import {Icon} from "./ui";
 
+function isBackdrop(event, point = event) {
+    if (event.target !== event.currentTarget) return false;
+    const {left, right, top, bottom} = event.currentTarget.getBoundingClientRect();
+    const {clientX, clientY} = point;
+    return clientX < left || clientX >= right || clientY < top || clientY >= bottom;
+}
+
 function DialogSurface({title, leading, open = true, close, children, placement = "modal", className = ""}) {
     const dialog = useRef(null);
     const heading = useRef(null);
     const previousTitle = useRef(title);
     const titleId = useId();
     const gesture = useRef(null);
+    const backdropPointer = useRef(null);
 
     useLayoutEffect(() => {
         const element = dialog.current;
+        backdropPointer.current = null;
         if (open && !element.open) element.showModal();
         if (!open && element.open) element.close();
         return () => { if (element.open) element.close(); };
@@ -18,15 +27,39 @@ function DialogSurface({title, leading, open = true, close, children, placement 
         if (open && title !== previousTitle.current) heading.current?.focus({preventScroll: true});
         previousTitle.current = title;
     }, [open, title]);
+    useLayoutEffect(() => {
+        if (!open) return;
+        const element = dialog.current;
+        function dismissTouch(event) {
+            if (event.touches.length || event.changedTouches.length !== 1) {
+                backdropPointer.current = null;
+                return;
+            }
+            if (backdropPointer.current === null || !event.cancelable || !isBackdrop(event, event.changedTouches[0])) return;
+            // Consume the touch before closing so the synthesized click cannot reach the page underneath.
+            event.preventDefault();
+            backdropPointer.current = null;
+            close();
+        }
+        element.addEventListener("touchend", dismissTouch, {passive: false});
+        return () => element.removeEventListener("touchend", dismissTouch);
+    }, [open, close]);
 
-    function dismissBackdrop(event) {
-        if (event.target !== event.currentTarget) return;
-        const box = event.currentTarget.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
+    function startBackdropPress(event) {
+        if (!event.isPrimary || event.button !== 0) return;
+        backdropPointer.current = isBackdrop(event) ? event.pointerId : null;
+    }
+
+    function dismissClick(event) {
+        if (backdropPointer.current === null) return;
+        backdropPointer.current = null;
+        if (isBackdrop(event)) close();
     }
 
     return <dialog ref={dialog} className={`dialog-surface ${placement} ${className}`} aria-labelledby={titleId}
-        onCancel={event => { event.preventDefault(); close(); }} onClick={dismissBackdrop}>
+        onCancel={event => { event.preventDefault(); close(); }}
+        onPointerDown={startBackdropPress} onClick={dismissClick}
+        onPointerCancel={event => { if (backdropPointer.current === event.pointerId) backdropPointer.current = null; }}>
         {open && <>
             {placement === "bottom-sheet" && <div className="sheet-handle" aria-hidden="true"
                 onPointerDown={event => {
