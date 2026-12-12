@@ -127,7 +127,7 @@ function AppearanceSettings() {
 }
 
 export function AccountDrawer({section}) {
-    const {session, setSession, navigate, toast, installation, installApp, closeAccount, openAccount} = useApp();
+    const {session, setSession, navigate, toast, installation, installApp, closeAccount, openAccount, openModal} = useApp();
     const [busy, setBusy] = useState(false);
 
     async function signOut() {
@@ -144,24 +144,22 @@ export function AccountDrawer({section}) {
         finally { setBusy(false); }
     }
 
-    const titles = {main: "我的账户", frienden: "好友与空间", import: "导入电子书", install: "安装页间"};
-    const restricted = section === "frienden" && (!session.frienden || !session.user || session.user.demo) ||
-        section === "import" && (!session.user || session.offline);
+    const titles = {main: "我的账户", frienden: "好友与空间", install: "安装页间"};
+    const restricted = section === "frienden" && (!session.frienden || !session.user || session.user.demo);
     const active = restricted ? "main" : section;
 
     const back = active && active !== "main" && <button type="button" className="icon-button" aria-label="返回账户"
         onClick={() => openAccount()}><Icon name="back"/></button>;
-    return <Drawer title={titles[active] || titles.main} open={Boolean(section)} close={closeAccount}
-        className={active === "import" ? "account-drawer account-drawer-import" : "account-drawer"} leading={back}>
+    return <Drawer title={titles[active] || titles.main} open={Boolean(section)} close={closeAccount} className="account-drawer" leading={back}>
         <div className="account-scroll" key={active}>
             {active === "frienden" ? <FriendenSettings/> :
-                active === "import" ? <ImportForm/> :
                 active === "install" ? <InstallGuide/> : <div className="account-body">
                 {session.user ? <>
                     <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user.name}</strong>
                         <p className="muted">{session.user.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>
                     <div className="account-section account-actions">
-                        <button type="button" disabled={session.offline} onClick={() => openAccount("import")}>
+                        <button type="button" disabled={session.offline}
+                            onClick={() => openModal("导入电子书", <ImportForm/>, "ebook-import-modal")}>
                             <Icon name="upload"/><span>导入电子书</span><Icon name="next" size={17}/></button>
                         <Link href="/shelf/?view=uploads">
                             <Icon name="shelf"/><span>我的上传</span><Icon name="next" size={17}/></Link>

@@ -5,7 +5,7 @@ import {Modal} from "./surfaces";
 import {Avatar, Icon, Link, message, useApp} from "./ui";
 
 export function ModalHost({modal, close}) {
-    return <Modal title={modal?.title} open={Boolean(modal)} close={close}>{modal?.content}</Modal>;
+    return <Modal title={modal?.title} open={Boolean(modal)} close={close} className={modal?.className}>{modal?.content}</Modal>;
 }
 
 export function AuthDialog({afterLogin, next}) {
@@ -53,36 +53,29 @@ export function useForm(action) {
     return {busy, error, submit};
 }
 
-export function ImportForm() {
+function UploadStep({onParsed}) {
     const fileInput = useRef(null);
     const [file, setFile] = useState(null);
-    const [imported, setImported] = useState(null);
     const [dragging, setDragging] = useState(false);
     const [fileError, setFileError] = useState("");
     function choose(next) {
         if (!next) return;
         if (!/\.(epub|mobi|azw3?|txt|pdf)$/i.test(next.name) || next.size > 25 * 1024 * 1024 || !next.size) {
-            setFileError("请选择不超过 25 MB 的 EPUB、MOBI、AZW、AZW3、TXT 或 PDF 文件。");
+            setFileError("请选择不超过 25 MB 的 PDF、EPUB、MOBI、AZW、AZW3 或 TXT 文件。");
             return;
         }
         setFileError("");
         setFile(next);
     }
+
     const {busy, error, submit} = useForm(async data => {
-        if (!file) return;
+        if (!file || fileError) return;
         data.set("file", file);
-        setImported(await api("/api/books/upload/", {method: "POST", data}));
+        const preview = await api("/api/books/upload/preview/", {method: "POST", data});
+        onParsed({...preview, fileName: file.name});
     });
-    if (imported) return <div className="import-result">
-        <p className="import-status" role="status"><Icon name="check" size={18}/>
-            {imported.duplicate ? "这本书已在书架中" : "导入成功"}</p>
-        <h3>《{imported.book.title}》</h3>
-        <div className="dialog-actions">
-            <Link href={urlFor(imported.book.id)} className="button primary">开始阅读 <Icon name="arrow" size={17}/></Link>
-            <Link href={`/shelf/?view=uploads&imported=${imported.book.id}`} className="button">查看我的上传</Link>
-        </div>
-    </div>;
-    return <form className="dialog-form import-form" onSubmit={submit}>
+
+    return <form className="dialog-form import-form" onSubmit={submit} aria-busy={busy}>
         <div className="import-file" data-dragging={dragging} onDragOver={event => {
             event.preventDefault();
             if (!busy) setDragging(true);
@@ -95,25 +88,75 @@ export function ImportForm() {
             <Icon name={file ? "book" : "upload"} size={30}/>
             <div className="import-file-copy"><strong>{file?.name || "选择一本电子书"}</strong>
                 <p>{file ? new Intl.NumberFormat("zh-CN", {style: "unit", unit: file.size < 1048576 ? "kilobyte" : "megabyte",
-                    maximumFractionDigits: 1}).format(file.size / (file.size < 1048576 ? 1024 : 1048576)) : "EPUB、MOBI、AZW、AZW3、TXT、PDF"}</p>
+                    maximumFractionDigits: 1}).format(file.size / (file.size < 1048576 ? 1024 : 1048576)) : "PDF、EPUB、MOBI、AZW、AZW3、TXT"}</p>
                 {!file && <p className="import-file-limit">单个文件不超过 25 MB<span>，也可拖到这里</span></p>}
             </div>
             <button type="button" className="button" disabled={busy} onClick={() => fileInput.current.click()}>
                 {file ? "更换文件" : "选择文件"}</button>
-            <input ref={fileInput} type="file" accept=".epub,.mobi,.azw,.azw3,.txt,.pdf" hidden onChange={event => {
+            <input ref={fileInput} type="file" accept=".pdf,.epub,.mobi,.azw,.azw3,.txt" hidden onChange={event => {
                 choose(event.target.files[0]);
                 event.target.value = "";
             }}/>
         </div>
-        <div className="import-fields"><label>书名<input name="title" maxLength={160} disabled={busy} placeholder="输入书名"
-            aria-describedby="import-title-hint"/>
-            <span className="muted" id="import-title-hint">留空时自动识别，识别不到则使用文件名。</span></label>
-            <label>作者<input name="author" maxLength={120} disabled={busy} placeholder="选填"/></label></div>
-        <p className="import-privacy muted"><Icon name="lock" size={16}/><span>导入的书籍默认私密，可在书架的「我的上传」中编辑。</span></p>
+        {busy && <p className="muted" role="status">正在上传并解析电子书…</p>}
         <p className="form-error" role="alert">{fileError || error}</p>
         <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy || !file || Boolean(fileError)}>
-            {busy ? "正在导入…" : "导入到书架"}</button></div>
+            {busy ? "正在解析…" : "上传并解析"} <Icon name="arrow" size={17}/></button></div>
     </form>;
+}
+
+function ConfirmImport({preview, restart, onImported}) {
+    const heading = useRef(null);
+    useEffect(() => { heading.current?.focus({preventScroll: true}); }, []);
+
+    const {busy, error, submit} = useForm(async data => {
+        const title = preview.duplicate ? preview.title : data.get("title").trim();
+        if (!title) throw new Error("请输入书名。");
+        const author = preview.duplicate ? preview.author : data.get("author").trim();
+        onImported(await api("/api/books/upload/confirm/", {method: "POST", data: {draft: preview.draft, title, author}}));
+    });
+
+    return <form className="dialog-form import-form" onSubmit={submit} aria-busy={busy}>
+        <div className="import-parsed"><Icon name="check" size={21}/>
+            <div><h3 tabIndex={-1} ref={heading}>解析完成</h3><p>{preview.fileName}</p></div>
+        </div>
+        <div className="import-fields">
+            <label>书名<input name="title" maxLength={160} disabled={busy} readOnly={preview.duplicate}
+                defaultValue={preview.title} required/></label>
+            <label>作者<input name="author" maxLength={120} disabled={busy} readOnly={preview.duplicate}
+                defaultValue={preview.author} placeholder="选填"/></label>
+        </div>
+        <p className="import-privacy muted"><Icon name={preview.duplicate ? "shelf" : "lock"} size={16}/><span>
+            {preview.duplicate ? "这本书已导入。确认后会使用书架中已有的信息。" : "导入的书籍默认私密，可在书架的「我的上传」中编辑。"}
+        </span></p>
+        <p className="form-error" role="alert">{error}</p>
+        <div className="dialog-actions">
+            <button type="button" className="button" disabled={busy} onClick={restart}>重新选文件</button>
+            <button className="button primary" type="submit" disabled={busy}>{busy ? "正在导入…" : "确认导入"}</button>
+        </div>
+    </form>;
+}
+
+export function ImportForm() {
+    const [preview, setPreview] = useState(null);
+    const [imported, setImported] = useState(null);
+    if (imported) return <div className="import-result">
+        <p className="import-status" role="status"><Icon name="check" size={18}/>
+            {imported.duplicate ? "这本书已在书架中" : "导入成功"}</p>
+        <h3>《{imported.book.title}》</h3>
+        <div className="dialog-actions">
+            <Link href={urlFor(imported.book.id)} className="button primary">开始阅读 <Icon name="arrow" size={17}/></Link>
+            <Link href={`/shelf/?view=uploads&imported=${imported.book.id}`} className="button">查看我的上传</Link>
+        </div>
+    </div>;
+    return <>
+        <ol className="import-steps" aria-label="导入步骤">
+            <li aria-current={!preview ? "step" : undefined}><span>{preview ? <Icon name="check" size={14}/> : "1"}</span>上传文件</li>
+            <li aria-current={preview ? "step" : undefined}><span>2</span>确认书籍信息</li>
+        </ol>
+        {preview ? <ConfirmImport preview={preview} restart={() => setPreview(null)} onImported={setImported}/> :
+            <UploadStep onParsed={setPreview}/>}
+    </>;
 }
 
 export function NoteEditor({note, save}) {

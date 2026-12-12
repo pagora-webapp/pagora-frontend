@@ -66,9 +66,9 @@ function App() {
         if (!await installation.prompt()) openAccount("install");
     }
     const closeModal = useCallback(() => setModal(null), []);
-    const openModal = useCallback((title, content) => {
+    const openModal = useCallback((title, content, className) => {
         setAccount(null);
-        setModal({title, content});
+        setModal({title, content, className});
     }, []);
     const toast = useCallback(text => {
         clearTimeout(toastTimer.current);
