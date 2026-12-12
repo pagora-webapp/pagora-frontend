@@ -1,6 +1,7 @@
 import {api, apiUrl} from "./api";
 import {clearOfflineAudio} from "./offline-audio";
 import {loadChapter} from "./reader-content";
+import {withDeadline} from "./request-deadline";
 
 const prefix = "pagora-books-v1-";
 const ownerKey = "pagora-offline-owner";
@@ -14,7 +15,7 @@ const manifests = new Map();
 
 export const libraryPath = "/api/library/";
 export const offlineBooksEvent = "pagora-offline-books";
-export const canUseOffline = error => error instanceof TypeError || error.status >= 500;
+export const canUseOffline = error => error instanceof TypeError || error.name === "TimeoutError" || error.status >= 500;
 const address = path => new URL("/__pagora_offline" + path, location.origin).href;
 const namespace = owner => prefix + (owner ?? "guest");
 const memoryKey = (owner, path) => namespace(owner) + path;
@@ -87,7 +88,7 @@ export function peekBook(owner, path) {
 
 export async function loadBook(owner, path, {signal}) {
     try {
-        const data = await api(path, {signal});
+        const data = await withDeadline(requestSignal => api(path, {signal: requestSignal}), signal, 12000);
         metadata.set(memoryKey(owner, path), data);
         // Only completed downloads are advertised to the offline shelf.
         const complete = await read(owner, path + "complete").catch(() => null);
@@ -105,7 +106,7 @@ export async function loadBook(owner, path, {signal}) {
 export async function loadLibrary(owner, path, {signal, offline}) {
     try {
         if (offline) throw new TypeError("当前处于离线状态。");
-        const data = await api(path, {signal});
+        const data = await withDeadline(requestSignal => api(path, {signal: requestSignal}), signal, 12000);
         putJSON(owner, path, data).catch(() => {});
         return data;
     } catch (error) {
@@ -143,7 +144,7 @@ function contentURL(bookPath, details) {
 function bookManifest(owner, path) {
     const key = memoryKey(owner, path);
     if (manifests.has(key)) return manifests.get(key);
-    const task = api(path + "offline/");
+    const task = withDeadline(signal => api(path + "offline/", {signal}), undefined, 12000);
     manifests.set(key, task);
     const clear = () => manifests.delete(key);
     task.then(clear, clear);
@@ -181,7 +182,7 @@ export function openChapter(owner, path) {
     const task = (async () => {
         let details;
         try {
-            details = await api(path);
+            details = await withDeadline(signal => api(path, {signal}), undefined, 12000);
         } catch (error) {
             if (!canUseOffline(error)) throw error;
             const cached = await readJSON(owner, path).catch(() => null);
@@ -247,10 +248,13 @@ export function cacheBook(owner, path, data, current) {
             if (await read(owner, imagePath)) return;
             const target = new URL(url, apiUrl(path));
             const credentials = target.origin === new URL(apiUrl("/")).origin ? "include" : "omit";
-            const response = await fetch(target, {signal, credentials, referrerPolicy: "no-referrer"});
-            if (!response.ok) throw new Error("无法缓存书籍插图");
+            const image = await withDeadline(async requestSignal => {
+                const file = await fetch(target, {signal: requestSignal, credentials, referrerPolicy: "no-referrer"});
+                if (!file.ok) throw new Error("无法缓存书籍插图");
+                return file.blob();
+            }, signal, 20000);
             signal.throwIfAborted();
-            await put(owner, imagePath, response);
+            await put(owner, imagePath, new Response(image));
         });
         const total = jobs.length;
         let done = 0;

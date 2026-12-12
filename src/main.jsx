@@ -15,6 +15,7 @@ import {localReadingPosition} from "./reader-progress";
 import {readingBook, readerHistory} from "./navigation";
 import {lastAppRoute, readDevicePosition, rememberAppRoute} from "./reading-session";
 import {useResource} from "./resource";
+import {withDeadline} from "./request-deadline";
 import {SharedContent} from "./sharing";
 import {canUseOffline, libraryPath, loadLibrary, rememberSession, restoreOfflineSession} from "./offline-books";
 import {Toast} from "./surfaces";
@@ -99,7 +100,7 @@ function App() {
     useEffect(installMobileInteractions, []);
     useEffect(() => {
         const pending = new AbortController();
-        const recover = () => api("/api/session/", {signal: pending.signal}).then(result => {
+        const recover = () => withDeadline(signal => api("/api/session/", {signal}), pending.signal, 12000).then(result => {
             if (pending.signal.aborted) return;
             setSession(result);
             setSessionError(null);
