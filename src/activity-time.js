@@ -29,3 +29,21 @@ export function activityTime(value, now = Date.now()) {
 }
 
 export const activityTimestamp = value => timestamp.format(new Date(value));
+
+export function groupActivity(activity, now = Date.now()) {
+    const groups = new Map();
+    const today = dateParts(now);
+    for (const entry of [...activity].sort((a, b) => (Date.parse(b.readingAt) || 0) - (Date.parse(a.readingAt) || 0))) {
+        const date = new Date(entry.readingAt);
+        const day = entry.readingAt && Number.isFinite(date.getTime()) ? dateParts(date) : null;
+        const key = day?.index ?? "unknown";
+        if (!groups.has(key)) {
+            const age = day && today.index - day.index;
+            const label = !day ? "日期未记录" : age === 0 ? "今天" : age === 1 ? "昨天" :
+                `${day.year === today.year ? "" : `${day.year}年`}${day.month}月${day.day}日`;
+            groups.set(key, {key, label, entries: []});
+        }
+        groups.get(key).entries.push(entry);
+    }
+    return [...groups.values()];
+}

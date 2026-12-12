@@ -13,7 +13,7 @@ import {FriendsPage} from "./friends";
 import {Reader, useReaderPreferences} from "./reader";
 import {localReadingPosition} from "./reader-progress";
 import {readingBook, readerHistory} from "./navigation";
-import {lastAppRoute, rememberAppRoute} from "./reading-session";
+import {lastAppRoute, readDevicePosition, rememberAppRoute} from "./reading-session";
 import {useResource} from "./resource";
 import {SharedContent} from "./sharing";
 import {canUseOffline, libraryPath, loadLibrary, rememberSession, restoreOfflineSession} from "./offline-books";
@@ -22,6 +22,7 @@ import {AppContext, Avatar, Icon, Link, PageError, useApp} from "./ui";
 import pagoraLogo from "./assets/pagora-logo.svg";
 import "virtual:pagora-fonts.css";
 import "./app.css";
+import "./catalog.css";
 import "./reader.css";
 
 const navigation = [["/", "explore", "发现"], ["/shelf/", "shelf", "书架"], ["/friends/", "users", "好友圈"]];
@@ -44,9 +45,13 @@ function App() {
     const startsAtHome = useRef(location.pathname === "/" && !location.search && !location.hash);
     const [session, setSession] = useState(null);
     const [sessionError, setSessionError] = useState(null);
+    const [sessionAttempt, setSessionAttempt] = useState(0);
     const [modal, setModal] = useState(null);
     const [account, setAccount] = useState(null);
     const [notice, showNotice] = useState("");
+    const [hasOpenedReader, setHasOpenedReader] = useState(false);
+    const mainRegion = useRef(null);
+    const previousPage = useRef(location.pathname);
     const toastTimer = useRef();
     const installation = useInstallation();
     const appearance = useAppearance();
@@ -77,6 +82,12 @@ function App() {
             const changedPage = location.pathname !== url.pathname;
             const transition = readerHistory(location, url, history.state, replace);
             if (readingBook(url.pathname)) transition.state.readerSession = true;
+            if (url.pathname.startsWith("/books/")) {
+                const from = ["/", "/shelf/", "/friends/", "/feed/"].includes(location.pathname) &&
+                    !new URLSearchParams(location.search).has("excerpt") && !new URLSearchParams(location.search).has("book");
+                const source = from ? location.pathname + location.search : !changedPage ? history.state?.bookSource : null;
+                if (source) transition.state.bookSource = source;
+            }
             history[transition.replace ? "replaceState" : "pushState"](transition.state, "", path);
             if (changedPage) window.scrollTo(0, 0);
         }
@@ -89,23 +100,28 @@ function App() {
     useEffect(() => {
         const pending = new AbortController();
         const recover = () => api("/api/session/", {signal: pending.signal}).then(result => {
+            if (pending.signal.aborted) return;
             setSession(result);
             setSessionError(null);
             rememberSession(result);
         }).catch(async error => {
             if (pending.signal.aborted) return;
             const saved = canUseOffline(error) && await restoreOfflineSession();
-            if (saved) setSession(saved);
+            if (pending.signal.aborted) return;
+            if (saved) setSession(current => ({...saved, user: current?.user?.id === saved.user?.id ? current?.user ?? null : saved.user}));
             else setSessionError(error);
         });
+        const lostConnection = () => setSession(current => current && {...current, offline: true});
         recover();
         window.addEventListener("online", recover);
+        window.addEventListener("offline", lostConnection);
         return () => {
             pending.abort();
             window.removeEventListener("online", recover);
+            window.removeEventListener("offline", lostConnection);
             clearTimeout(toastTimer.current);
         };
-    }, []);
+    }, [sessionAttempt]);
     useEffect(() => {
         const url = new URL(location.href);
         const authMessage = authMessages[url.searchParams.get("auth")];
@@ -138,6 +154,13 @@ function App() {
     const [section, key] = url.pathname.split("/").filter(Boolean);
     const owner = session?.user?.id;
     useEffect(() => {
+        if (previousPage.current !== url.pathname && initialRouteReady) mainRegion.current?.focus({preventScroll: true});
+        previousPage.current = url.pathname;
+    }, [initialRouteReady, url.pathname]);
+    useEffect(() => {
+        if (section === "read") setHasOpenedReader(true);
+    }, [section]);
+    useEffect(() => {
         if (initialRouteReady) rememberAppRoute(owner, new URL(route, location.origin));
     }, [initialRouteReady, owner, route]);
     useEffect(() => {
@@ -155,7 +178,7 @@ function App() {
         installation, installApp, appearance, readerPreferences, openAccount, closeAccount}}>
         <a className="skip" href="#app">进入主要内容</a>
         {session && initialRouteReady && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
-        <main id="app" tabIndex={-1} className={section !== "read" && session ? "library-app" : undefined}
+        <main id="app" ref={mainRegion} tabIndex={-1} className={section !== "read" && session ? "library-app" : undefined}
             aria-busy={(!session || !initialRouteReady) && !sessionError}>
             {session?.user && !session.user.demo && session.friendenRebindRequired && !session.offline && section !== "read" &&
                 <div className="page frienden-rebind-banner">
@@ -163,11 +186,12 @@ function App() {
                 <button type="button" className="text-link" onClick={() => openAccount("frienden")}>
                     重新绑定 <Icon name="next" size={16}/></button>
             </div>}
-            {sessionError ? <PageError error={sessionError}/> :
+            {sessionError && !session ? <PageError error={sessionError} retry={() => { setSessionError(null); setSessionAttempt(value => value + 1); }}/> :
                 !session || !initialRouteReady ? <p className="boot">正在打开页间…</p> :
                 section === "read" ? <Reader key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}
                     source={readerSource} resumeDevice={resumeReader === key}/> :
-                section === "books" ? <BookLaunch key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}/> :
+                section === "books" ? <BookLaunch key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}
+                    source={history.state?.bookSource}/> :
                 (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"} view={url.searchParams.get("view")}/> :
                 <LibraryPage key={`${section}:${session.user?.id || ""}`} page={section} params={url.searchParams}/>}
         </main>
@@ -175,7 +199,8 @@ function App() {
         {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}:${creditId}`} type={shareType}
             id={shareId} creditId={creditId} close={() => navigate("/", {replace: true})}/>}
         <InstallPrompt visible={installation.visible && initialRouteReady && session && !session.offline && !section &&
-            !account && !modal && shareId === null} install={installApp}/>
+            !account && !modal && shareId === null && !url.searchParams.has("q") && !url.searchParams.has("search")}
+            engaged={hasOpenedReader} install={installApp}/>
         <ModalHost modal={modal} close={closeModal}/>
         <Toast message={notice}/>
         <UpdateNotice/>
@@ -186,7 +211,10 @@ function Header({path}) {
     const {session, openAccount} = useApp();
     return <header className="topbar"><div className="top-inner">
         <Link href="/" className="brand" aria-label="页间首页">
-            <img className="brand-logo" src={pagoraLogo} width="1024" height="320" alt=""/>
+            <span className="brand-picture" aria-hidden="true">
+                <img className="brand-logo" src={pagoraLogo} width="1024" height="320" alt=""/>
+                <img className="brand-contrast" src={pagoraLogo} width="1024" height="320" alt=""/>
+            </span>
             <span className="brand-name">页间</span>
         </Link>
         <nav aria-label="主导航">{navigation.map(([url, glyph, label]) =>
@@ -203,12 +231,20 @@ function Header({path}) {
 function LibraryPage({page, params}) {
     const {session} = useApp();
     const owner = session.user?.id;
-    const load = useCallback((path, options) => loadLibrary(owner, path, options), [owner]);
-    const {data, error} = useResource(libraryPath, load);
-    if (error) return <PageError error={error}/>;
+    const path = session.offline ? `${libraryPath}?offline=1` : libraryPath;
+    const load = useCallback((_path, options) => loadLibrary(owner, libraryPath, {...options, offline: session.offline}), [owner, session.offline]);
+    const {data, error, retry} = useResource(path, load);
+    if (error) return <PageError error={error} retry={retry}/>;
     if (!data) return <p className="boot" role="status">正在读取书籍…</p>;
-    const library = {...data, shelf: data.shelf.map(book => ({...book,
-        progress: localReadingPosition(owner, book.id, book.progress)}))};
+    const shelf = data.shelf.map(book => ({...book, progress: owner == null ? readDevicePosition(null, book.id) ?? book.progress :
+        localReadingPosition(owner, book.id, book.progress)}));
+    if (owner == null && !data.offline) {
+        for (const book of [...data.featured, ...data.catalog]) {
+            const progress = readDevicePosition(null, book.id);
+            if (progress) shelf.push({...book, progress});
+        }
+    }
+    const library = {...data, shelf};
     const view = params.get("view") || (params.has("imported") || params.has("uploads") ? "uploads" : null);
     return page === "shelf" ?
         <Shelf library={library} view={view} imported={params.get("imported")}/> :

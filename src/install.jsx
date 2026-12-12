@@ -56,11 +56,17 @@ export function useInstallation() {
     return {visible: enabled && !installed, prompt};
 }
 
-export function InstallPrompt({visible, install}) {
+export function InstallPrompt({visible, engaged, install}) {
     const [dismissed, setDismissed] = useState(() => {
         try { return Number(localStorage.getItem(dismissKey)) > Date.now(); }
         catch { return false; }
     });
+    const [ready, setReady] = useState(false);
+    useEffect(() => {
+        if (!visible || dismissed || ready || engaged) return;
+        const timer = setTimeout(() => setReady(true), 14000);
+        return () => clearTimeout(timer);
+    }, [visible, dismissed, ready, engaged]);
 
     function dismiss() {
         setDismissed(true);
@@ -68,7 +74,7 @@ export function InstallPrompt({visible, install}) {
         catch { /* This visit still remembers the dismissal. */ }
     }
 
-    if (!visible || dismissed) return null;
+    if (!visible || dismissed || (!ready && !engaged)) return null;
     return <aside className="install-prompt" aria-label="安装页间提示">
         <div>
             <strong>把页间添加到{mobileDevice() ? "主屏幕" : "桌面"}</strong>

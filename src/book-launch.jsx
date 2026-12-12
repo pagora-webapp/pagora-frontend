@@ -1,10 +1,12 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {api, bookURL, urlFor} from "./api";
+import {BookDownload} from "./book-download";
 import {loadBook, peekBook} from "./offline-books";
 import {localReadingPosition} from "./reader-progress";
+import {readDevicePosition} from "./reading-session";
 import {useResource} from "./resource";
 import {ShareBookForm} from "./sharing";
-import {Avatar, BookCover, Icon, Link, PageError, message, useApp} from "./ui";
+import {Avatar, BookCover, BookProgress, Icon, Link, PageError, message, useApp} from "./ui";
 import "./book-launch.css";
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {dateStyle: "medium", timeZone: "Asia/Shanghai"});
@@ -20,7 +22,7 @@ function Review({review, own = false}) {
 function BookReviews({path, book, write, showReviews}) {
     const {session, toast, navigate} = useApp();
     const endpoint = path + "reviews/";
-    const {data, error} = useResource(session.offline ? null : endpoint);
+    const {data, error, retry} = useResource(session.offline ? null : endpoint);
     const [personal, setPersonal] = useState(undefined);
     const [more, setMore] = useState(null);
     const [editing, setEditing] = useState(write);
@@ -73,7 +75,8 @@ function BookReviews({path, book, write, showReviews}) {
             {data?.canReview && !editing && <button type="button" className="text-link" onClick={() => edit(true)}>
                 <Icon name="note" size={18}/>{own ? "编辑我的书评" : "写书评"}</button>}
         </header>
-        {session.offline ? <p className="muted">联网后可查看书评。</p> : error ? <p className="form-error" role="alert">{message(error)}</p> :
+        {session.offline ? <p className="muted">联网后可查看书评。</p> : error ? <div className="book-review-empty">
+            <p className="muted">暂时无法读取书评。</p><button type="button" className="text-link" onClick={retry}>重试</button></div> :
             !data ? <p className="muted" role="status">正在读取书评…</p> : <>
                 {editing && data.canReview ? <form className="book-review-form dialog-form" onSubmit={publish}>
                     <label>我的书评<textarea value={content} maxLength={3000} rows={5} autoFocus required
@@ -90,70 +93,71 @@ function BookReviews({path, book, write, showReviews}) {
                 {data.reviews.map(review => <Review key={review.id} review={review}/>)}
                 {more?.reviews.map(review => <Review key={review.id} review={review}/>)}
                 {!data.reviews.length && !own && !(editing && data.canReview) &&
-                    <p className="muted">还没有书评。读完后，可以在这里写下对整本书的评价。</p>}
+                    <p className="book-review-empty muted">还没有书评。读完后，可以在这里留下感想。</p>}
                 {failure && <p className="form-error" role="alert">{failure}</p>}
                 {cursor && <button type="button" className="button" disabled={busy} onClick={append}>查看更多书评</button>}
             </>}
     </section>;
 }
 
-export function BookLaunch({bookId, params}) {
-    const {session, navigate, openModal} = useApp();
+export function BookLaunch({bookId, params, source}) {
+    const {session, openModal, toast} = useApp();
     const owner = session.user?.id;
     const path = `/api/books/${bookId}/`;
     const load = useCallback((key, options) => loadBook(owner, key, options), [owner]);
-    const {data, error} = useResource(path, load, peekBook(owner, path));
-    const [starting, setStarting] = useState(false);
-    const [startError, setStartError] = useState("");
+    const {data, error, retry} = useResource(path, load, peekBook(owner, path));
+    const [saving, setSaving] = useState(false);
+    const [saved, setSaved] = useState(false);
     const title = data?.book.title;
     useEffect(() => {
         if (title) document.title = `${title} · 页间`;
     }, [title]);
-    if (error) return <PageError error={error}/>;
+    const from = source?.startsWith("/shelf/") ? "书架" : /^\/(friends|feed)\//.test(source ?? "") ? "好友圈" : "发现";
+    if (error) return <PageError error={error} retry={retry} back={source} backLabel={`返回${from}`}/>;
     if (!data) return <p className="boot" role="status">正在打开书籍…</p>;
     const book = data.book;
-    const progress = localReadingPosition(owner, book.id, book.progress);
-    const percentage = progress?.percentage;
+    const progress = owner == null ? readDevicePosition(null, book.id) : localReadingPosition(owner, book.id, book.progress);
     const start = data.readingStart;
     const href = progress?.finished ? urlFor(book.id, start?.chapter ?? data.chapters.find(chapter => !chapter.navigation)?.number,
         start?.offset) : urlFor(book.id);
     const label = progress?.finished ? "从头重读" : progress ? "继续阅读" : "开始阅读";
 
-    async function begin() {
-        setStarting(true);
-        setStartError("");
+    async function addToShelf() {
+        setSaving(true);
         try {
             await api(path + "shelf/", {method: "POST"});
-            navigate(href);
-        } catch (error) { setStartError(message(error)); }
-        finally { setStarting(false); }
+            setSaved(true);
+            toast("已加入书架");
+        } catch (error) { toast(message(error)); }
+        finally { setSaving(false); }
     }
 
     return <div className="page book-launch">
-        <Link href={book.saved ? "/shelf/" : "/"} className="text-link book-launch-back">
-            <Icon name="back" size={17}/>{book.saved ? "书架" : "发现"}</Link>
+        <Link href={source || (book.saved ? "/shelf/" : "/")} className="text-link book-launch-back">
+            <Icon name="back" size={17}/>{source ? from : book.saved ? "书架" : "发现"}</Link>
         <div className="book-launch-hero">
             <div className="book-launch-cover" style={book.coverImage ? {"--launch-cover": book.coverImage.representativeColor} : undefined}>
-                <BookCover book={book}/>
+                <BookCover book={book} eager/>
             </div>
             <div className="book-launch-summary">
                 <h1>{book.title}</h1>
                 <p className="book-launch-author">{book.author}</p>
-                {book.description && <p className="book-launch-description">{book.description}</p>}
-                {Number.isInteger(percentage) && <div className="book-launch-progress">
-                    <span>已读 {percentage}%</span>
-                    <span aria-hidden="true" style={{"--book-progress": `${percentage}%`}}/>
-                </div>}
+                {progress && <BookProgress progress={progress}/>}
                 <div className="book-launch-actions">
-                    {session.user && !session.offline && !book.saved ?
-                        <button type="button" className="button primary" disabled={starting} onClick={begin}>
-                            {starting ? "正在打开…" : label}<Icon name="arrow" size={18}/></button> :
-                        <Link className="button primary" href={href}>{label}<Icon name="arrow" size={18}/></Link>}
+                    <Link className="button primary" href={href}>{label}<Icon name="arrow" size={18}/></Link>
+                    {session.user && !session.offline && (saved || book.saved ?
+                        <Link className="button" href="/shelf/?view=all"><Icon name="check" size={17}/> 已在书架</Link> :
+                        <button type="button" className="button" onClick={addToShelf} disabled={saving}>
+                            <Icon name="plus" size={17}/>{saving ? "正在加入…" : "加入书架"}</button>)}
                     {book.visibility === "public" && <button type="button" className="button"
                         onClick={() => openModal("分享书籍", <ShareBookForm book={book}/>)}><Icon name="share" size={17}/> 分享</button>}
                 </div>
-                {startError && <p className="form-error" role="alert">{startError}</p>}
             </div>
+        </div>
+        <div className="book-launch-details">
+            {book.description && <section className="book-synopsis" aria-labelledby="synopsis-title">
+                <h2 id="synopsis-title">内容简介</h2><p className="book-launch-description">{book.description}</p></section>}
+            <BookDownload data={data} path={path}/>
         </div>
         <BookReviews path={path} book={book} write={params.get("review") === "write"} showReviews={params.get("review") === "read"}/>
     </div>;

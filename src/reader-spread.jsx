@@ -104,7 +104,7 @@ function usePageInteraction(flip, showMenu, controls) {
     return gestures;
 }
 
-function Folio({folio, ready, showMenu, showContents, listening, previous, next, turn, finish}) {
+function Folio({folio, ready, showMenu, showContents, showJump, listening, previous, next, turn, finish}) {
     const {first, last, total} = folio;
     const current = first === null ? "…" : first === last ? String(first) : `${first}–${last}`;
     return <footer className="reader-folio">
@@ -116,7 +116,8 @@ function Folio({folio, ready, showMenu, showContents, listening, previous, next,
         <div className="reader-folio-pages">
             <button type="button" className="icon-button reader-folio-turn" aria-label="上一页"
                 disabled={!previous} onClick={() => turn(-1)}><Icon name="prev" size={16}/></button>
-            <span className="reader-page-counter" aria-hidden="true">{ready && `${current} / ${total ?? "…"}`}</span>
+            <button type="button" className="reader-page-counter" aria-label={ready ? `跳转页码，当前 ${current}，共 ${total ?? "计算中"} 页` : "跳转页码"}
+                aria-haspopup="dialog" disabled={!ready} onClick={showJump}>{ready && `${current} / ${total ?? "…"}`}</button>
             {finish ? <button type="button" className="reader-finish" disabled={finish.disabled} onClick={finish.action}>
                 {finish.label}</button> : <button type="button" className="icon-button reader-folio-turn" aria-label="下一页"
                 disabled={!next} onClick={() => turn(1)}><Icon name="next" size={16}/></button>}
@@ -130,7 +131,7 @@ function Folio({folio, ready, showMenu, showContents, listening, previous, next,
 
 export function ReadingSpread({book, chapter, toc, folio, probe, status, finish, signedIn,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
-    listening, exitReader, showContents, showSettings, activateSystemFont, activeSentence, waitingSentence, audioRanges, listeningText}) {
+    listening, exitReader, showContents, showSettings, showJump, activateSystemFont, activeSentence, waitingSentence, audioRanges, listeningText}) {
     const {page, total, breadth, ready, fontProgress} = status;
     const selection = useReaderSelection(content, viewport);
     const gestures = usePageInteraction(flip, showMenu, selection);
@@ -164,7 +165,7 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
             <button type="button" className="reader-turn reader-turn-next icon-button" aria-label="下一页"
                 disabled={!canGoForward} onClick={() => turn(1)}><Icon name="next" size={22}/></button>
         </article>
-        <Folio folio={folio} ready={ready} finish={finish} showMenu={showMenu} showContents={showContents} listening={listening}
+        <Folio folio={folio} ready={ready} finish={finish} showMenu={showMenu} showContents={showContents} showJump={showJump} listening={listening}
             previous={canGoBack} next={canGoForward} turn={turn}/>
         <SelectionToolbar controls={selection} onSelect={select} signedIn={signedIn}/>
     </div>;

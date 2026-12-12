@@ -119,17 +119,40 @@ function NotesPanel({path, chapter, rows, spotlight, refresh, revision, bookmark
     </div>;
 }
 
-const titles = {menu: "阅读操作", toc: "目录", notes: "笔记与书签", settings: "阅读设置", discussion: "句子点评"};
+function PageJump({folio, jump, openContents}) {
+    const [input, setInput] = useState("");
+    const [error, setError] = useState("");
+    const total = folio.total;
+    function submit(event) {
+        event.preventDefault();
+        const value = input.trim().normalize("NFKC");
+        if (!/^\d+$/.test(value) || !jump(Number(value))) setError(`请输入 1 到 ${total} 之间的页码。`);
+    }
+    return <div className="reader-jump">
+        {total === null ? <p role="status">正在计算全书页码。也可以先在目录中选择章节。</p> :
+            <form className="dialog-form" onSubmit={submit}>
+                <label>页码<input type="text" inputMode="numeric" autoComplete="off" placeholder={String(folio.first ?? 1)}
+                    value={input} maxLength={10} aria-describedby="jump-page-range" aria-invalid={Boolean(error)}
+                    onChange={event => { setInput(event.target.value); setError(""); }}/></label>
+                <p className={error ? "form-error" : "muted"} id="jump-page-range">{error || `全书 ${total} 页`}</p>
+                <button type="submit" className="button primary" disabled={!input.trim()}>跳转 <Icon name="arrow" size={16}/></button>
+            </form>}
+        <button type="button" className="text-link" onClick={openContents}><Icon name="list" size={16}/> 打开目录</button>
+    </div>;
+}
 
-export function ReaderPanels({panel, open, close, book, toc, activePath, chapterCount, settings, update, notes, discussion, tools}) {
+const titles = {menu: "阅读操作", toc: "目录", notes: "笔记与书签", settings: "阅读设置", discussion: "句子点评", jump: "跳转页码"};
+
+export function ReaderPanels({panel, open, close, book, toc, activePath, chapterCount, settings, update, notes, discussion, tools, folio, jump}) {
     const wide = useWideReader();
     const {session} = useApp();
     if (!panel) return null;
-    const Surface = wide && panel !== "menu" ? Drawer : BottomSheet;
+    const Surface = wide && panel !== "menu" && panel !== "jump" ? Drawer : BottomSheet;
     return <Surface key={panel} title={panel === "notes" && !session.user ? "本节笔记" : titles[panel]} close={close} side={panel === "toc" ? "start" : "end"}
         className={panel === "discussion" ? "passage-drawer" : ""}>
         {panel === "menu" && <ReaderMenu book={book} open={open} {...tools}/>}
         {panel === "settings" && <ReaderSettings settings={settings} update={update}/>}
+        {panel === "jump" && <PageJump folio={folio} jump={jump} openContents={() => open("toc")}/>}
         {panel === "toc" && <div className="reader-toc">
             <div className="toc-heading"><span>{book.title}</span><span>{chapterCount} 节</span></div>
             <ReadingContents bookId={book.id} items={toc} activePath={activePath} onNavigate={close}/>

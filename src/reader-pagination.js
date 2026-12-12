@@ -107,8 +107,8 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         const {width, height, gap, breadth, step, last, runs, figures} = measured;
         const total = last + 1;
         const figure = figures[anchor.current.illustration ?? -1];
-        const target = anchor.current.end ? last : figure ? illustrationColumn(viewport, step, figure) :
-            anchor.current.offset === 0 ? 0 : columnAt(viewport, step, runs, anchor.current.offset) ?? last;
+        const target = anchor.current.column ?? (anchor.current.end ? last : figure ? illustrationColumn(viewport, step, figure) :
+            anchor.current.offset === 0 ? 0 : columnAt(viewport, step, runs, anchor.current.offset) ?? last);
         const page = Math.floor(Math.min(last, target) / breadth) * breadth;
         const lastSpread = Math.floor(last / breadth) * breadth;
         viewport.style.setProperty("--reading-extent", `${Math.ceil(lastSpread * step + width)}px`);
@@ -117,6 +117,9 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         layout.current = {page, total, breadth, step, geometry};
         viewport.scrollTo({left: page * step, behavior: "instant"});
         const ready = fontsReady.current;
+        if (ready && anchor.current.column != null) {
+            anchor.current = startOfColumn(viewport, step, content, page);
+        }
         setPosition(previous => previous.page === page && previous.total === total && previous.geometry?.key === geometry.key && previous.ready === ready ? previous :
             {page, total, breadth, ready, geometry});
     }, [viewportRef, columnsRef, contentRef, anchor]);
@@ -167,6 +170,10 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         const {page, breadth} = layout.current;
         return moveTo(page + direction * breadth, true);
     };
+    function jump(column) {
+        const {breadth} = layout.current;
+        return moveTo(Math.floor(column / breadth) * breadth, false);
+    }
     function pageStart() {
         const {page, step} = layout.current;
         return step ? startOfColumn(viewportRef.current, step, contentRef.current, page).offset : null;
@@ -189,5 +196,5 @@ export function useReadingPages(viewportRef, columnsRef, contentRef, anchor, {si
         return moveTo(page, false);
     }
 
-    return {...position, move, pageStart, followSentence, fontProgress};
+    return {...position, move, jump, pageStart, followSentence, fontProgress};
 }

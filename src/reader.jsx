@@ -61,10 +61,10 @@ export function Reader({bookId, params, source, resumeDevice}) {
     const owner = session.user?.id;
     const path = `/api/books/${bookId}/`;
     const load = useCallback((key, options) => loadBook(owner, key, options), [owner]);
-    const {data, error} = useResource(path, load, peekBook(owner, path));
+    const {data, error, retry} = useResource(path, load, peekBook(owner, path));
     const turnHost = useRef(null);
     const turn = useSpreadTurn(turnHost);
-    if (error) return <PageError error={error}/>;
+    if (error) return <PageError error={error} retry={retry} back={source?.path}/>;
     if (!data) return <p className="boot">正在打开电子书…</p>;
     return <ReadingBook {...{path, bookId, owner, params, data, turn, turnHost, source, resumeDevice}}/>;
 }
@@ -72,7 +72,7 @@ export function Reader({bookId, params, source, resumeDevice}) {
 function ReadingBook({path, bookId, owner, params, data, turn, turnHost, source, resumeDevice}) {
     const {navigate, toast} = useApp();
     const audiobook = useAudiobook(path, data.book, owner, resumeDevice);
-    const [initialDevice] = useState(() => resumeDevice ? readDevicePosition(owner, bookId) : null);
+    const [initialDevice] = useState(() => resumeDevice || (owner == null && !params.size) ? readDevicePosition(owner, bookId) : null);
     const initialQuery = useRef(params.toString());
     const followed = useRef(null);
     const [bookUpdate, setBookUpdate] = useState(null);
@@ -132,7 +132,7 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, device, s
         return () => window.removeEventListener("online", recheck);
     }, []);
     const load = useCallback(key => openChapter(owner, key), [owner, networkRevision]);
-    const {data, error} = useResource(chapterPath, load, peekChapter(owner, chapterPath));
+    const {data, error, retry} = useResource(chapterPath, load, peekChapter(owner, chapterPath));
     useEffect(() => {
         function start() { cacheBook(owner, path, bookData, chapterNo); }
         window.addEventListener("online", start);
@@ -144,7 +144,7 @@ function ReadingChapter({path, book, chapters, toc, chapterNo, params, device, s
         }
         return () => window.removeEventListener("online", start);
     }, [owner, path, bookData, chapterNo, chapters, data]);
-    if (error) return <PageError error={error}/>;
+    if (error) return <PageError error={error} retry={retry} back={bookURL(book.id)} backLabel="返回书籍"/>;
     if (!data) return <p className="boot">正在读取正文…</p>;
     return <ReadingView path={path} book={book} chapters={chapters} toc={toc} chapter={data}
         params={params} device={device} startOffset={startOffset} turn={turn} audiobook={audiobook} source={source} updateBook={updateBook}
@@ -170,6 +170,7 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
     const previous = chapterIndex < 0 ? chapters.findLast(row => row.number < chapter.number) : chapters[chapterIndex - 1];
     const next = chapterIndex < 0 ? chapters.find(row => row.number > chapter.number) : chapters[chapterIndex + 1];
     const explicitOffset = params.has("at");
+    const jumpColumn = !device && !explicitOffset ? queryNumber(params, "leaf", null) : null;
     const resume = !params.has("c") && book.progress?.chapter === chapter.number;
     const textLength = Array.from(chapter.text).length;
     const chapterEnd = !device && params.has("end") && !explicitOffset;
@@ -178,14 +179,14 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
     const originIllustration = device ? device.illustration ?? null :
         chapterEnd && !textLength && chapter.images.length ? chapter.images.length - 1 :
             resume ? book.progress.illustration ?? null : null;
-    const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd});
+    const anchor = useRef({offset: originOffset, illustration: originIllustration, end: chapterEnd, column: jumpColumn});
     const initialPositionSaved = useRef(false);
     const followingAudio = useRef(false);
     const [visibleOffset, setVisibleOffset] = useState(originOffset);
-    const {move, pageStart, followSentence, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn,
+    const {move, jump, pageStart, followSentence, ...status} = useReadingPages(viewport, columns, content, anchor, settings, annotations, turn,
         {fallbackFont, activateSystemFont});
     const {page, breadth, ready} = status;
-    const {folio, probe} = useBookPagination({owner: session.user?.id, path, chapters, toc, chapter: chapter.number, status, settings,
+    const {folio, probe, locationFor} = useBookPagination({owner: session.user?.id, path, chapters, toc, chapter: chapter.number, status, settings,
         fallbackFont, activateSystemFont});
     const tracking = signedIn && (book.saved || !book.progress || audiobook.state !== "idle");
     const {save, schedule} = useReadingProgress(path, book.id, chapter.number, anchor, tracking);
@@ -236,18 +237,19 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
         anchor.current.page = folio.first ?? undefined;
         if (initialPositionSaved.current) return;
         initialPositionSaved.current = true;
+        anchor.current.percentage = readingPercentage(chapters, chapter.number, anchor.current);
+        if (jumpColumn !== null) setVisibleOffset(anchor.current.offset);
         rememberDevicePosition(owner, book.id, chapter.number, anchor.current);
         if (device || activeSentence || !tracking) return;
-        anchor.current.percentage = readingPercentage(chapters, chapter.number, anchor.current);
         const progress = book.progress;
-        if (!progress || !explicitOffset && (!progress.readingAt || (params.has("c") &&
+        if (jumpColumn !== null || !progress || !explicitOffset && (!progress.readingAt || (params.has("c") &&
             (progress.chapter !== chapter.number || progress.offset !== originOffset || progress.illustration !== originIllustration)))) {
             save().then(() => {
                 if (!book.saved) updateBook({...book, saved: true});
             }).catch(error => toast(message(error)));
         }
     }, [ready, folio.first, book, params, explicitOffset, chapters, chapter.number, originOffset, originIllustration,
-        tracking, updateBook, save, toast, owner, device, activeSentence, foregroundWait]);
+        tracking, updateBook, save, toast, owner, device, activeSentence, foregroundWait, jumpColumn]);
 
     const goToPage = useCallback(position => {
         if (!position) return;
@@ -294,6 +296,16 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
         setPassage(selection);
         setPanel("discussion");
     }, []);
+
+    function jumpToPage(number) {
+        const destination = locationFor(number);
+        if (!destination) return false;
+        if (listening) audiobook.pause();
+        closePanel();
+        if (destination.chapter === chapter.number) goToPage(jump(destination.column));
+        else navigate(`${urlFor(book.id, destination.chapter)}&leaf=${destination.column}`);
+        return true;
+    }
 
     async function refreshNotes({keepDiscussion = false} = {}) {
         const endpoint = path + `chapters/${chapter.number}/`;
@@ -412,9 +424,10 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
                 action: () => book.progress?.finished ? navigate(bookURL(book.id) + "?review=write", {replace: true}) :
                     changeReadingState("complete")} : null}
             exitReader={exitReader} showContents={() => setPanel("toc")} showSettings={() => setPanel("settings")}
+            showJump={() => setPanel("jump")}
             listening={signedIn && <AudiobookControl player={audiobook} onStart={() => startAudio()}/>}/>
         <ReaderPanels panel={panel} open={setPanel} close={closePanel} book={book} toc={toc} activePath={activePath}
-            chapterCount={chapters.length} settings={settings} update={updateSettings} tools={tools}
+            chapterCount={chapters.length} settings={settings} update={updateSettings} tools={tools} folio={folio} jump={jumpToPage}
             discussion={passage && {path, chapter: chapter.number, selection: passage, revision, refresh: refreshNotes, select: selectedAction,
                 offline: chapter.offline || session.offline}}
             notes={{path, chapter: chapter.number, rows, spotlight, refresh: refreshNotes, revision, bookmark}}/>

@@ -1,11 +1,13 @@
-import {useState} from "react";
-import {bookURL} from "./api";
+import {useEffect, useState} from "react";
+import {bookURL, urlFor} from "./api";
+import {lastRead} from "./book-catalog";
 import {viewLink} from "./navigation";
+import {listDownloadedBooks, offlineBooksEvent} from "./offline-books";
 import {ShareBookForm} from "./sharing";
 import {BookEditForm} from "./book-edit";
-import {BookCover, Empty, Icon, Link, useApp} from "./ui";
+import {BookCover, BookProgress, Empty, Icon, Link, useApp} from "./ui";
 
-export function BookTiles({books, manage, share = false, highlight}) {
+export function BookTiles({books, manage, share = false, highlight, downloaded, showPrivacy}) {
     const {openModal} = useApp();
     if (!books.length) return null;
     return <div className="books-grid">{books.map(book => <article className="book-tile" key={book.id} data-imported={book.id === highlight || undefined}>
@@ -16,8 +18,10 @@ export function BookTiles({books, manage, share = false, highlight}) {
                 {book.progress?.finished && <span className="read-tag">已读完</span>}</div>
             <h3>{book.title}</h3><p>{book.author}</p>
         </Link>
+        {book.progress && !book.progress.finished && <BookProgress progress={book.progress}/>}
         <div className="book-tile-meta">
-            {Number.isInteger(book.progress?.percentage) && <span className="tile-progress">已读 {book.progress.percentage}%</span>}
+            {downloaded?.has(book.id) && <span className="book-device-label"><Icon name="download" size={14}/> 已下载</span>}
+            {showPrivacy && book.visibility === "private" && <span className="book-device-label"><Icon name="lock" size={14}/> 私密</span>}
             {share && (book.visibility === "public" || book.featured) && <button type="button" className="book-privacy-trigger"
                 aria-label={`分享《${book.title}》`} onClick={() => openModal("分享书籍", <ShareBookForm book={book}/>)}>
                 <Icon name="share" size={15}/> 分享
@@ -31,14 +35,40 @@ export function BookTiles({books, manage, share = false, highlight}) {
     </article>)}</div>;
 }
 
+function ReadingList({books, downloaded}) {
+    return <div className="shelf-reading-list">{books.map(book => <article className="shelf-reading-row" key={book.id}>
+        <Link href={bookURL(book.id)} className="shelf-reading-cover" aria-label={`查看《${book.title}》`}><BookCover book={book}/></Link>
+        <div className="shelf-reading-copy">
+            <h2><Link href={bookURL(book.id)}>{book.title}</Link></h2>
+            <p>{book.author}</p>
+            <BookProgress progress={book.progress}/>
+            {downloaded.has(book.id) && <span className="book-device-label"><Icon name="download" size={13}/> 已下载</span>}
+        </div>
+        <Link href={urlFor(book.id)} className="button shelf-resume" aria-label={`继续阅读《${book.title}》`}>
+            <span>继续阅读</span><Icon name="arrow" size={18}/></Link>
+    </article>)}</div>;
+}
+
 export function Shelf({library, view, imported}) {
     const {session, askLogin, openModal, openAccount} = useApp();
     const [updates, setUpdates] = useState({});
+    const [downloaded, setDownloaded] = useState(() => new Set());
+    const owner = session.user?.id;
     const {catalog, shelf, offline} = library;
+    useEffect(() => {
+        let active = true;
+        const read = () => listDownloadedBooks(owner).then(ids => { if (active) setDownloaded(new Set(ids)); }).catch(() => {});
+        function refresh(event) {
+            if (event.detail.owner === owner && event.detail.state === "ready") read();
+        }
+        read();
+        window.addEventListener(offlineBooksEvent, refresh);
+        return () => { active = false; window.removeEventListener(offlineBooksEvent, refresh); };
+    }, [owner]);
     const choices = [
-        ["reading", "在读", shelf.filter(book => book.progress && !book.progress.finished)],
-        ["finished", "已读完", shelf.filter(book => book.progress?.finished)],
-        ["uploads", "我的上传", catalog.filter(book => book.owned)],
+        ["reading", "在读", shelf.filter(book => book.progress && !book.progress.finished).sort(lastRead)],
+        ["finished", "已读完", shelf.filter(book => book.progress?.finished).sort(lastRead)],
+        ["uploads", "我的上传", catalog.filter(book => book.owned).reverse()],
         ["all", "全部", shelf],
     ];
     const [filter, , books] = choices.find(([id]) => id === view) || choices[0];
@@ -47,7 +77,7 @@ export function Shelf({library, view, imported}) {
         reading: ["还没有在读书籍", "将书加入书架并开始阅读，进度会留在这里。"],
         finished: ["还没有读完的书", "在阅读器中标记读完后，书籍会显示在这里。"],
         uploads: ["你还没有上传过书籍", "导入的电子书默认仅自己可见。"],
-        all: ["书架还是空的", "在阅读器的「更多」里，可以把书加入书架。"],
+        all: ["书架还是空的", "打开一本书，从书籍详情加入书架。"],
     };
 
     function manage(book) {
@@ -55,19 +85,26 @@ export function Shelf({library, view, imported}) {
             update={changed => setUpdates(current => ({...current, [changed.id]: changed}))}/>);
     }
 
-    return <div className="page collection-page">
-        <header className="section-head page-heading"><h1>{offline ? "离线书架" : "我的书架"}</h1></header>
-        {!session.user ? <Empty icon="shelf" title="登录后打开你的书架">
-            <p>阅读进度、划线和笔记会随账号同步。</p>
-            <button type="button" className="button primary" onClick={() => askLogin()}>登录页间</button>
+    return <div className="page collection-page catalog-page shelf-page">
+        <header className="section-head page-heading"><h1>{offline ? "离线书架" : "我的书架"}</h1>
+            {!session.user && !offline && Boolean(shelf.length) && <button className="text-link" onClick={() => askLogin()}>登录页间</button>}
+        </header>
+        {!session.user ? shelf.length ? <>
+            <div className="section-head shelf-local-head"><h2>{offline ? "已下载" : "此设备上的阅读"}</h2></div>
+            {offline ? <BookTiles books={shelf} downloaded={downloaded}/> : <ReadingList books={shelf.slice().sort(lastRead)} downloaded={downloaded}/>}
+        </> : <Empty icon="shelf" title={offline ? "此设备还没有下载书籍" : "还没有在此设备阅读"}>
+            {!offline && <><p>先找一本书读。登录后可以同步书架、划线和笔记。</p>
+                <div className="problem-actions"><Link href="/" className="button primary">发现书籍</Link>
+                    <button type="button" className="button" onClick={() => askLogin()}>登录页间</button></div></>}
         </Empty> : <>
             <nav className="view-tabs" aria-label="书架分类">{choices.map(([id, label, items]) =>
                 <Link key={id} href={viewLink("/shelf/", id, "reading")} aria-current={id === filter ? "page" : undefined}>
                     {label}<span>{items.length}</span>
                 </Link>)}</nav>
             {offline && <p className="offline-library" role="status">当前显示此设备已缓存的书籍。</p>}
-            {visible.length ? <BookTiles books={visible} share={!offline} highlight={imported}
-                manage={filter === "uploads" && !offline ? manage : undefined}/> :
+            {visible.length ? filter === "reading" ? <ReadingList books={visible} downloaded={downloaded}/> :
+                <BookTiles books={visible} share={!offline && filter !== "uploads"} highlight={imported} downloaded={downloaded}
+                    manage={filter === "uploads" && !offline ? manage : undefined}/> :
                 <Empty icon="shelf" title={emptyCopy[filter][0]}>
                     <p>{emptyCopy[filter][1]}</p>
                     {filter === "uploads" && !offline ?

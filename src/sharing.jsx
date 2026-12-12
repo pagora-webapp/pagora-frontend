@@ -122,7 +122,7 @@ export function SharedContent({type, id, creditId, close}) {
     const bookPath = `/api/books/${id.toLowerCase()}/`;
     const path = valid ? (isExcerpt ? `/api/excerpts/${id.toLowerCase()}/` :
         creditId === null ? bookPath : bookPath + `shares/${creditId.toLowerCase()}/`) : null;
-    const {data, error} = useResource(path);
+    const {data, error, retry} = useResource(path);
     const [busy, setBusy] = useState(false);
     const [revoked, setRevoked] = useState(false);
     const [revokeError, setRevokeError] = useState("");
@@ -139,7 +139,8 @@ export function SharedContent({type, id, creditId, close}) {
     const unavailable = !valid || revoked || error?.status === 404 || (book && !isExcerpt && book.visibility !== "public" && !book.featured);
     return <Modal title={isExcerpt ? "分享的书摘" : "分享的书籍"} close={close}>
         {unavailable ? <p className="muted" role="status">{isExcerpt ? "这条书摘链接已失效。" : "这本书暂时无法通过分享链接打开。"}</p> :
-            error ? <p className="form-error" role="alert">{message(error)}</p> :
+            error ? <div className="share-panel"><p className="form-error" role="alert">{message(error)}</p>
+                <button type="button" className="button" onClick={retry}>重试 <Icon name="refresh" size={16}/></button></div> :
             !data ? <p className="muted" role="status">正在打开分享…</p> :
             <div className="share-panel">
                 {!isExcerpt && data.reader && <div className="share-book-reader"><ShareReader reader={data.reader}/></div>}

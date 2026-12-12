@@ -1,5 +1,7 @@
-import {createContext, useContext, useState} from "react";
+import {createContext, useContext, useEffect, useState} from "react";
 import {apiUrl} from "./api";
+import {percentRead} from "./book-catalog";
+import {offlineImage} from "./offline-books";
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -64,17 +66,31 @@ export function Avatar({user, size = ""}) {
         <img src={user.avatar} referrerPolicy="no-referrer" alt=""/> : Array.from(user.name)[0] || "页"}</span>;
 }
 
-export function BookCover({book, extra = ""}) {
+export function BookCover({book, extra = "", eager = false}) {
     const [failedUrl, setFailedUrl] = useState(null);
+    const [loadedUrl, setLoadedUrl] = useState(null);
+    const [cachedArt, setCachedArt] = useState(null);
+    const owner = useApp()?.session?.user?.id;
     const theme = ["ink", "sage", "ochre", "blue", "rose"].includes(book.cover) ? book.cover : "sage";
-    if (book.coverUrl && book.coverUrl !== failedUrl) {
-        return <span className={`book-cover book-cover-image ${extra}`} aria-hidden="true">
-            <img src={apiUrl(book.coverUrl)} alt="" loading="lazy" decoding="async" onError={() => setFailedUrl(book.coverUrl)}/>
-        </span>;
-    }
+    const url = book.coverUrl;
+    useEffect(() => {
+        if (!url || failedUrl !== url) return;
+        let found, active = true;
+        offlineImage(owner, url).then(blob => {
+            if (!blob || !active) return;
+            found = URL.createObjectURL(blob);
+            setCachedArt({url, object: found, owner});
+        }).catch(() => {});
+        return () => { active = false; if (found) URL.revokeObjectURL(found); };
+    }, [owner, url, failedUrl]);
+    const art = !url ? null : url !== failedUrl ? apiUrl(url) :
+        cachedArt?.url === url && cachedArt.owner === owner ? cachedArt.object : null;
     return <span className={`book-cover cover-${theme} ${book.featured && theme === "sage" ? "illustrated-cover" : ""} ${extra}`} aria-hidden="true">
         <span className="cover-frame"/><span className="cover-ornament"/>
         <span className="cover-title">{book.title}</span><span className="cover-author">{book.author}</span>
+        {art && <img className="cover-art" data-loaded={loadedUrl === art || undefined}
+            src={art} alt="" loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined}
+            decoding="async" onLoad={() => setLoadedUrl(art)} onError={() => setFailedUrl(url)}/>}
     </span>;
 }
 
@@ -82,9 +98,27 @@ export function Empty({title, children, icon}) {
     return <div className="empty-state">{icon && <Icon name={icon} size={38}/>}<h2>{title}</h2>{children}</div>;
 }
 
+export function BookProgress({progress}) {
+    const percent = percentRead(progress);
+    if (percent === null) return null;
+    return <div className="reading-meter">
+        <span className="reading-meter-track" aria-hidden="true"><span style={{width: `${percent}%`}}/></span>
+        <span>{progress.finished ? "已读完" : `已读 ${percent}%`}</span>
+    </div>;
+}
+
 export const message = error => error?.message || "无法连接，请重试。";
 
-export function PageError({error}) {
-    return <div className="page"><Empty title="这一页暂时打不开">
-        <p>{message(error)}</p><Link href="/" className="button">返回发现</Link></Empty></div>;
+export function PageError({error, retry, back = "/", backLabel = "返回发现"}) {
+    const unavailable = error?.status === 404 || error?.status === 403;
+    const offline = !navigator.onLine;
+    return <div className="page page-problem"><Empty icon={offline ? "download" : "book"}
+        title={offline ? "当前处于离线状态" : unavailable ? "无法打开此内容" : "这一页暂时打不开"}>
+        <p>{offline ? "可从书架打开已下载的书籍，或在联网后重试。" : unavailable ?
+            "内容可能已被移除，或当前账号没有访问权限。" : error instanceof TypeError ? "连接中断，请重试。" : message(error)}</p>
+        <div className="problem-actions">
+            {retry && !unavailable && <button type="button" className="button primary" onClick={retry}>重试 <Icon name="refresh" size={16}/></button>}
+            <Link href={offline ? "/shelf/?view=all" : back} className="button">{offline ? "打开离线书架" : backLabel}</Link>
+        </div>
+    </Empty></div>;
 }

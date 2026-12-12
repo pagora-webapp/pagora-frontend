@@ -1,18 +1,17 @@
 import {useEffect, useState} from "react";
-import {activityTime, activityTimestamp} from "./activity-time";
+import {activityTime, activityTimestamp, groupActivity} from "./activity-time";
 import {bookURL, urlFor} from "./api";
 import {viewLink} from "./navigation";
 import {useResource} from "./resource";
-import {Avatar, BookCover, Empty, Icon, Link, message, useApp} from "./ui";
+import {Avatar, BookCover, BookProgress, Empty, Icon, Link, useApp} from "./ui";
 
 const activityLabels = {started: "开始阅读", finished: "已读完", note: "提交笔记", review: "读后总结"};
 
 function ReadingActivity({entry, friend, now}) {
     const {book, progress, note, review} = entry;
     const action = activityLabels[entry.kind] || (entry.finished ? "已读完" : "正在读");
-    const place = Number.isInteger(progress?.percentage) ? `已读 ${progress.percentage}%` : null;
     const href = note ? urlFor(book.id, note.chapter, note.start, note.id) : bookURL(book.id) + (review ? "?review=read" : "");
-    const kind = entry.finished ? "finished" : entry.kind;
+    const kind = entry.kind || (entry.finished ? "finished" : "progress");
     return <article className="friend-reading" data-kind={kind}>
         <div className="friend-byline"><Avatar user={friend} size="small"/>
             <span className="friend-activity-actor"><strong>{entry.own ? "我" : friend.name}</strong><span>{action}</span></span>
@@ -20,10 +19,10 @@ function ReadingActivity({entry, friend, now}) {
                 {activityTime(entry.readingAt, now)}</time>}</div>
         <Link href={href} className="friend-book">
             <BookCover book={book}/>
-            <div><h2>{book.title}</h2><p className="muted">{book.author}</p>
+            <div><h3>{book.title}</h3><p className="muted">{book.author}</p>
                 {note && <p className="friend-note-preview">{note.body}</p>}
                 {review && <blockquote className="friend-summary-preview">{review.body}</blockquote>}
-                {place && <p className="friend-position"><Icon name="bookmark" size={16}/>{place}</p>}</div>
+                {!note && !review && progress && <BookProgress progress={progress}/>}</div>
             <Icon name="arrow" size={17}/>
         </Link>
     </article>;
@@ -33,15 +32,13 @@ const views = [["activity", "阅读动态"], ["together", "同读"], ["people", 
 
 export function FriendsPage({view}) {
     const {session, openAccount, askLogin} = useApp();
-    const [refresh, setRefresh] = useState(0);
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
         const timer = setInterval(() => setNow(Date.now()), 60_000);
         return () => clearInterval(timer);
     }, []);
     const filter = views.some(([id]) => id === view) ? view : "activity";
-    const retry = () => setRefresh(value => value + 1);
-    const {data, error} = useResource(session.user ? `/api/friends/?refresh=${refresh}` : null);
+    const {data, error, retry} = useResource(session.user && !session.offline ? "/api/friends/" : null);
     const canLogin = session.frienden || session.demo;
     const hasConnections = data?.spaces.some(space => space.status === "connected");
     const unavailable = data?.available && data.spaces.some(space => space.status === "unavailable");
@@ -51,11 +48,13 @@ export function FriendsPage({view}) {
     const activity = data?.activity.filter(item => filter !== "together" || !item.own && item.sameBook);
     const friends = new Map(data?.friends.map(friend => [friend.id, friend]));
     const people = data?.friends ?? [];
-    return <div className="page collection-page friends-page">
+    return <div className="page collection-page friends-page catalog-page">
         <header className="section-head page-heading"><h1>好友圈</h1></header>
         {!session.user ? <Empty icon="users" title="登录后查看好友的阅读动态">
             {canLogin && <button type="button" className="button primary" onClick={() => askLogin()}>登录页间</button>}
-        </Empty> : error ? <Empty title="暂时无法读取好友圈"><p>{message(error)}</p>
+        </Empty> : session.offline ? <Empty icon="users" title="联网后可查看好友动态">
+            <Link className="button primary" href="/shelf/?view=all">打开离线书架</Link>
+        </Empty> : error ? <Empty icon="users" title="暂时无法读取好友圈"><p>连接恢复后可以重新同步。</p>
             <button className="button" onClick={retry}>重试</button></Empty> :
             !data ? <p className="muted" role="status">正在同步好友圈…</p> : <>
                 <nav className="view-tabs" aria-label="好友圈视图">{views.map(([id, label]) =>
@@ -82,8 +81,12 @@ export function FriendsPage({view}) {
                         <li key={friend.id}><Avatar user={friend}/><div><strong>{friend.name}</strong>
                             <p className="muted">{friend.spaces.map(slug => spaceNames.get(slug) || slug).join(" · ")}</p></div></li>)}</ul> :
                         <Empty icon="users" title="暂无使用页间的好友"/> :
-                        activity.length ? activity.map(entry => <ReadingActivity key={entry.id || `${entry.reader}:${entry.book.id}`}
-                            entry={entry} now={now} friend={entry.own ? session.user : friends.get(entry.reader) || {name: "页间读者"}}/>) :
+                        activity.length ? <div className="friends-timeline">{groupActivity(activity, now).map(group =>
+                            <section className="activity-day" key={group.key} aria-label={group.label}>
+                                <h2 className="activity-date">{group.label}</h2>
+                                <div>{group.entries.map(entry => <ReadingActivity key={entry.id || `${entry.reader}:${entry.book.id}`}
+                                    entry={entry} now={now} friend={entry.own ? session.user : friends.get(entry.reader) || {name: "页间读者"}}/>)}</div>
+                            </section>)}</div> :
                         <Empty icon="book" title={filter === "together" ? "暂时没有同读动态" : "暂时没有阅读动态"}>
                             {filter === "together" && <p>你和好友开始读同一本书后，这里会显示同读进度。</p>}
                             {filter === "together" && <Link className="button" href="/friends/">查看阅读动态</Link>}

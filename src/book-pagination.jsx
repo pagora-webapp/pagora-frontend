@@ -106,6 +106,18 @@ export function useBookPagination({owner, path, chapters, toc, chapter, status, 
 
     return {
         folio: bookFolio(chapters, key ? layouts.get(key) : null, chapter, status),
+        locationFor(number) {
+            const counts = key && layouts.get(key);
+            if (!counts || !Number.isSafeInteger(number) || number < 1) return null;
+            let page = number - 1;
+            for (const item of chapters) {
+                const count = item.number === chapter ? total : counts.get(item.number);
+                if (count === undefined) return null;
+                if (page < count) return {chapter: item.number, column: page};
+                page -= count;
+            }
+            return null;
+        },
         probe: key && job?.key === key && <PageProbe job={job} dimensions={geometry} toc={toc} cornerQuotes={cornerQuotes}
             fallbackFont={fallbackFont} activateSystemFont={activateSystemFont}/>,
     };

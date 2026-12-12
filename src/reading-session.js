@@ -46,8 +46,8 @@ export function readDevicePosition(owner, book) {
     return validPosition(value) ? value : null;
 }
 
-export function rememberDevicePosition(owner, book, chapter, {offset, illustration}) {
-    write(accountKey(owner) + "reader:" + book, {chapter, offset, illustration: illustration ?? null});
+export function rememberDevicePosition(owner, book, chapter, {offset, illustration, percentage}) {
+    write(accountKey(owner) + "reader:" + book, {chapter, offset, illustration: illustration ?? null, percentage, readingAt: new Date().toISOString()});
 }
 
 export function readListeningPosition(owner, book) {
