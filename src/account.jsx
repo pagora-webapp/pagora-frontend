@@ -151,7 +151,8 @@ export function AccountDrawer({section}) {
 
     const back = active && active !== "main" && <button type="button" className="icon-button" aria-label="返回账户"
         onClick={() => openAccount()}><Icon name="back"/></button>;
-    return <Drawer title={titles[active] || titles.main} open={Boolean(section)} close={closeAccount} className="account-drawer" leading={back}>
+    return <Drawer title={titles[active] || titles.main} open={Boolean(section)} close={closeAccount}
+        className={active === "import" ? "account-drawer account-drawer-import" : "account-drawer"} leading={back}>
         <div className="account-scroll" key={active}>
             {active === "frienden" ? <FriendenSettings/> :
                 active === "import" ? <ImportForm/> :

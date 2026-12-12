@@ -93,19 +93,23 @@ export function ImportForm() {
                 if (!busy) choose(event.dataTransfer.files[0]);
             }}>
             <Icon name={file ? "book" : "upload"} size={30}/>
-            <div><strong>{file?.name || "选择或拖入电子书"}</strong>
+            <div className="import-file-copy"><strong>{file?.name || "选择一本电子书"}</strong>
                 <p>{file ? new Intl.NumberFormat("zh-CN", {style: "unit", unit: file.size < 1048576 ? "kilobyte" : "megabyte",
-                    maximumFractionDigits: 1}).format(file.size / (file.size < 1048576 ? 1024 : 1048576)) : "EPUB、MOBI、AZW、AZW3、TXT、PDF · 25 MB 以内"}</p></div>
+                    maximumFractionDigits: 1}).format(file.size / (file.size < 1048576 ? 1024 : 1048576)) : "EPUB、MOBI、AZW、AZW3、TXT、PDF"}</p>
+                {!file && <p className="import-file-limit">单个文件不超过 25 MB<span>，也可拖到这里</span></p>}
+            </div>
             <button type="button" className="button" disabled={busy} onClick={() => fileInput.current.click()}>
-                {file ? "更换" : "选文件"}</button>
+                {file ? "更换文件" : "选择文件"}</button>
             <input ref={fileInput} type="file" accept=".epub,.mobi,.azw,.azw3,.txt,.pdf" hidden onChange={event => {
                 choose(event.target.files[0]);
                 event.target.value = "";
             }}/>
         </div>
-        <div className="form-row"><label>书名<input name="title" maxLength={160} disabled={busy} placeholder="自动识别或使用文件名"/></label>
+        <div className="import-fields"><label>书名<input name="title" maxLength={160} disabled={busy} placeholder="输入书名"
+            aria-describedby="import-title-hint"/>
+            <span className="muted" id="import-title-hint">留空时自动识别，识别不到则使用文件名。</span></label>
             <label>作者<input name="author" maxLength={120} disabled={busy} placeholder="选填"/></label></div>
-        <p className="import-privacy muted"><Icon name="lock" size={16}/> 默认私密，可在「书架 → 我的上传」编辑。</p>
+        <p className="import-privacy muted"><Icon name="lock" size={16}/><span>导入的书籍默认私密，可在书架的「我的上传」中编辑。</span></p>
         <p className="form-error" role="alert">{fileError || error}</p>
         <div className="dialog-actions"><button className="button primary" type="submit" disabled={busy || !file || Boolean(fileError)}>
             {busy ? "正在导入…" : "导入到书架"}</button></div>
