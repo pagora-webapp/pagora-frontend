@@ -507,6 +507,13 @@ textarea { resize: vertical; }
     .import-file > svg { width: 25px; height: 25px; }
     .import-form .dialog-actions .button { width: 100%; }
 }
+@media (max-width: 600px) and (max-height: 650px) {
+    .account-drawer-import .dialog-top { margin-bottom: 16px; }
+    .import-form { gap: 17px; }
+    .import-file { padding-block: 13px; row-gap: 9px; }
+    .import-fields { gap: 16px; }
+    .import-form .dialog-actions { padding-top: 12px; }
+}
 
 .dialog-form.thought-form { gap: 15px; }
 .thought-form .thought-quote { margin: 0; font: 560 16px/1.65 var(--serif); }
