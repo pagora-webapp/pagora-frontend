@@ -229,6 +229,10 @@
 .reader-finish:hover:not(:disabled) { background: var(--reader-soft); }
 .reader-page-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .reader-menu-trigger { position: absolute; inset-inline-end: 0; bottom: calc(3px + env(safe-area-inset-bottom)); color: var(--reader-muted); min-width: 44px; min-height: 44px; }
+.reader-menu-trigger[data-unread]::after {
+    content: ""; width: 7px; height: 7px; border-radius: 50%; background: #cf5545;
+    position: absolute; top: 6px; right: 3px;
+}
 .reader-menu-trigger:hover, .reader-menu-trigger:focus-visible { color: var(--reader-green); background: var(--reader-soft); }
 .reader-turn {
     display: none;
@@ -245,7 +249,7 @@
 .reader .dialog-top h2 { font-size: 24px; }
 .reader .dialog-top .icon-button { color: var(--reader-muted); }
 .reader .dialog-surface :is(.icon-button, .reader-actions button):hover { color: var(--reader-green); background-color: var(--reader-soft); }
-.reader-actions { display: grid; }
+.reader-actions { display: grid; overflow: auto; overscroll-behavior: contain; }
 .reader-actions > button {
     display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 11px;
     min-height: 48px; padding: 8px 5px; border-bottom: 1px solid var(--reader-line);
@@ -481,7 +485,7 @@
 @media (max-width: 480px) {
     .reader-folio { grid-template-columns: minmax(max-content, 1fr) max-content minmax(44px, 1fr); }
     .reader-folio-start { position: static; justify-self: start; }
-    .reader-menu-trigger { position: static; justify-self: end; }
+    .reader-menu-trigger { position: relative; inset: auto; justify-self: end; }
 }
 @media (max-width: 420px) {
     .reader-folio-start :is(.reader-tool, .listen-entry) > span, .reader-menu-trigger > span { display: none; }

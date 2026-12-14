@@ -7,6 +7,7 @@ import {Discover} from "./discover";
 import {InstallPrompt, UpdateNotice, useInstallation} from "./install";
 import {installMobileInteractions} from "./mobile-interactions";
 import {AuthDialog, ModalHost} from "./overlays";
+import {CommentInbox, useCommentAlerts} from "./comment-alerts";
 import {AccountDrawer} from "./account";
 import {useAppearance, usePageTheme} from "./appearance";
 import {FriendsPage} from "./friends";
@@ -154,6 +155,7 @@ function App() {
     const url = new URL(route, location.origin);
     const [section, key] = url.pathname.split("/").filter(Boolean);
     const owner = session?.user?.id;
+    const alerts = useCommentAlerts(owner, session?.offline);
     useEffect(() => {
         if (previousPage.current !== url.pathname && initialRouteReady) mainRegion.current?.focus({preventScroll: true});
         previousPage.current = url.pathname;
@@ -175,7 +177,7 @@ function App() {
     useEffect(() => {
         if (section !== "read" && section !== "books") document.title = "Pagora · 页间";
     }, [section]);
-    return <AppContext.Provider value={{session, setSession, navigate, askLogin, openModal, closeModal, toast,
+    return <AppContext.Provider value={{session, setSession, alerts, navigate, askLogin, openModal, closeModal, toast,
         installation, installApp, appearance, readerPreferences, openAccount, closeAccount}}>
         <a className="skip" href="#app">进入主要内容</a>
         {session && initialRouteReady && section !== "read" && <Header path={section === "feed" ? "/friends/" : url.pathname}/>}
@@ -196,7 +198,8 @@ function App() {
                 (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"} view={url.searchParams.get("view")}/> :
                 <LibraryPage key={`${section}:${session.user?.id || ""}`} page={section} params={url.searchParams}/>}
         </main>
-        {session && <AccountDrawer section={account}/>}
+        {session && <AccountDrawer section={account === "alerts" ? null : account}/>}
+        {owner && account === "alerts" && <CommentInbox key={owner} close={closeAccount}/>}
         {session && shareId !== null && <SharedContent key={`${shareType}:${shareId}:${creditId}`} type={shareType}
             id={shareId} creditId={creditId} close={() => navigate("/", {replace: true})}/>}
         <InstallPrompt visible={installation.visible && initialRouteReady && session && !session.offline && !section &&
@@ -209,7 +212,7 @@ function App() {
 }
 
 function Header({path}) {
-    const {session, openAccount} = useApp();
+    const {session, openAccount, alerts} = useApp();
     return <header className="topbar"><div className="top-inner">
         <Link href="/" className="brand" aria-label="页间首页">
             <span className="brand-picture" aria-hidden="true">
@@ -223,6 +226,11 @@ function Header({path}) {
                 <Icon name={glyph} size={18}/><span>{label}</span></Link>)}</nav>
         <div className="top-actions">
             {path !== "/" && <Link href="/?search=1" className="icon-button search-top" aria-label="搜索书籍"><Icon name="search" size={21}/></Link>}
+            {session.user && <button className="icon-button inbox-trigger" onClick={() => openAccount("alerts")}
+                aria-label={alerts.total ? "评论消息，" + alerts.total + " 条未读" : "评论消息"} aria-haspopup="dialog">
+                <Icon name="bell" size={21}/>
+                {alerts.total > 0 && <span className="unread-count">{alerts.total > 99 ? "99+" : alerts.total}</span>}
+            </button>}
             <button className="account icon-button" onClick={() => openAccount()} aria-label="我的账户"
                 aria-haspopup="dialog"><Avatar user={session.user}/></button>
         </div>

@@ -21,12 +21,14 @@ function useWideReader() {
 
 const sleepOptions = [{value: 0, label: "关闭"}, ...[15, 30, 45, 60].map(minutes => ({value: minutes, label: minutes + " 分钟"}))];
 
-function ReaderMenu({book, open, search, bookmark, shareBook, toggleShelf, toggleFinished, shelfDisabled, listening}) {
-    const {session} = useApp();
+function ReaderMenu({book, open, close, search, bookmark, shareBook, toggleShelf, toggleFinished, shelfDisabled, listening}) {
+    const {session, alerts, openAccount} = useApp();
     const [sleepOpen, showSleep] = useState(false);
     const sleepId = useId();
     const items = [
         ["search", "搜索书内", search], ["note", session.user ? "笔记与书签" : "本节笔记", () => open("notes")],
+        ["bell", <span>评论消息 {alerts.total > 0 && <span className="unread-count">{alerts.total}</span>}</span>,
+            session.user && (() => { close(); openAccount("alerts"); })],
         ["bookmark", "添加书签", bookmark], ["share", "分享书籍", shareBook],
         ["shelf", book.saved ? "移出书架" : "加入书架", toggleShelf, shelfDisabled],
         ...(toggleFinished ? [["check", book.progress?.finished ? "移回在读" : "标记读完", toggleFinished, shelfDisabled]] : []),
@@ -150,7 +152,7 @@ export function ReaderPanels({panel, open, close, book, toc, activePath, chapter
     const Surface = wide && panel !== "menu" && panel !== "jump" ? Drawer : BottomSheet;
     return <Surface key={panel} title={panel === "notes" && !session.user ? "本节笔记" : titles[panel]} close={close} side={panel === "toc" ? "start" : "end"}
         className={panel === "discussion" ? "passage-drawer" : ""}>
-        {panel === "menu" && <ReaderMenu book={book} open={open} {...tools}/>}
+        {panel === "menu" && <ReaderMenu book={book} open={open} close={close} {...tools}/>}
         {panel === "settings" && <ReaderSettings settings={settings} update={update}/>}
         {panel === "jump" && <PageJump folio={folio} jump={jump} openContents={() => open("toc")}/>}
         {panel === "toc" && <div className="reader-toc">

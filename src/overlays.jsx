@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from "react";
+import {activityTime, activityTimestamp} from "./activity-time";
 import {api, apiUrl, urlFor} from "./api";
 import {rememberSession} from "./offline-books";
 import {Modal} from "./surfaces";
@@ -180,34 +181,94 @@ export function NoteEditor({note, save}) {
     </form>;
 }
 
-function Comments({endpoint, initial, refresh}) {
-    const {session} = useApp();
-    const [comments, setComments] = useState(initial);
+export function Comments({endpoint, initial, refresh, unread = 0}) {
+    const {session, alerts} = useApp();
+    const [thread, setThread] = useState(initial);
+    const [older, setOlder] = useState(false);
+    const [syncing, setSyncing] = useState(false);
+    const [failure, setFailure] = useState("");
+    const [readError, setReadError] = useState(false);
+    const [acknowledged, setAcknowledged] = useState(null);
+    const [attempt, retry] = useState(0);
+    const list = useRef(null);
+    const {comments, more} = thread;
     const {busy, error, submit} = useForm(async (data, form) => {
         const update = await api(endpoint, {method: "POST", data: {body: data.get("body")}});
-        setComments(update.comments);
+        setThread(update);
         form.reset();
-        await refresh(update.replies ?? update.comments.length);
+        await refresh?.(update.replies);
     });
+    useEffect(() => {
+        const root = list.current;
+        const first = root.querySelector("[data-new]");
+        root.scrollTop = first ? first.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop : root.scrollHeight;
+    }, [comments]);
+    useEffect(() => {
+        if (!session.user) return;
+        const ids = comments.filter(row => row.unread).map(row => row.id);
+        if (!ids.length) {
+            setAcknowledged(comments);
+            return;
+        }
+        let sent = false;
+        function acknowledge() {
+            if (sent || document.hidden) return;
+            sent = true;
+            setReadError(false);
+            alerts.acknowledge(endpoint, ids).then(() => setAcknowledged(comments)).catch(() => setReadError(true));
+        }
+        acknowledge();
+        document.addEventListener("visibilitychange", acknowledge);
+        return () => document.removeEventListener("visibilitychange", acknowledge);
+    }, [comments, endpoint, session.user?.id, alerts.acknowledge, attempt]);
+
+    async function latest() {
+        setSyncing(true);
+        setFailure("");
+        try { setThread(await api(endpoint)); }
+        catch (reason) { setFailure(message(reason)); }
+        finally { setSyncing(false); }
+    }
+    async function earlier() {
+        setOlder(true);
+        setFailure("");
+        try {
+            const page = await api(endpoint + "?before=" + more);
+            setThread({...page, comments: [...page.comments, ...comments.map(row => ({...row, unread: false}))]});
+        } catch (reason) { setFailure(message(reason)); }
+        finally { setOlder(false); }
+    }
     return <>
-        <div className="comments">{comments.length ? comments.map((row, index) =>
-            <div className="comment" key={`${row.created}-${index}`}><Avatar user={row.user}/><div>
-                <strong>{row.user.name}</strong><p>{row.body}</p></div></div>) : <p className="muted">还没有回应。</p>}</div>
+        {unread > 0 && !more && acknowledged === comments &&
+            <button type="button" className="text-link earlier-comments" onClick={latest} disabled={syncing || busy}>查看最新回复</button>}
+        {more && <button type="button" className="text-link earlier-comments" disabled={busy || older || readError}
+            onClick={earlier}>{older ? "正在加载…" : "查看更早的评论"}</button>}
+        {failure && <p className="form-error" role="alert">{failure}</p>}
+        {readError && <p className="form-error" role="alert">已读状态未同步。 <button className="text-link"
+            onClick={() => retry(value => value + 1)}>重试</button></p>}
+        <div ref={list} className="comments">{comments.length ? comments.map(row =>
+            <div className="comment" data-new={row.unread || undefined} key={row.id}><Avatar user={row.user}/><div>
+                <div className="comment-by"><strong>{row.user.name}</strong>
+                    {row.unread && <small>新</small>}
+                    <time dateTime={row.created} title={activityTimestamp(row.created)}>{activityTime(row.created)}</time>
+                </div>
+                <p>{row.body}</p></div></div>) : <p className="muted">还没有回应。</p>}</div>
         {session.user && <form className="dialog-form" onSubmit={submit}>
             <label>写回应<textarea name="body" rows={3} required maxLength={1000}/></label>
-            <p className="form-error" role="alert">{error}</p><button className="button primary" disabled={busy}>发送回应</button>
+            <p className="form-error" role="alert">{error}</p><button className="button primary" disabled={busy || older || syncing}>发送回应</button>
         </form>}
     </>;
 }
 
 function DeleteNote({note, endpoint, refresh}) {
-    const {closeModal, toast} = useApp();
+    const {closeModal, toast, alerts} = useApp();
     const [busy, setBusy] = useState(false);
     async function remove() {
         setBusy(true);
         try {
             await api(endpoint, {method: "DELETE"});
             closeModal();
+            alerts.refresh();
             await refresh({id: note.id, deleted: true});
             toast("已删除");
         } catch (error) { toast(message(error)); }
@@ -219,7 +280,8 @@ function DeleteNote({note, endpoint, refresh}) {
 }
 
 export function NoteCard({note, refresh, feed = false, spotlight = false, discussion = false}) {
-    const {session, openModal, toast} = useApp();
+    const {session, openModal, toast, alerts} = useApp();
+    const unread = alerts.counts[note.id] || 0;
     const [busy, setBusy] = useState(false);
     const [inlineComments, setInlineComments] = useState(null);
     const endpoint = `/api/notes/${note.id}/`;
@@ -245,15 +307,16 @@ export function NoteCard({note, refresh, feed = false, spotlight = false, discus
                         break;
                     }
                     const path = endpoint + "comments/";
-                    const {comments} = await api(path);
+                    const comments = await api(path);
                     if (discussion) setInlineComments(comments);
-                    else openModal("笔记回应", <Comments endpoint={path} initial={comments} refresh={refresh}/>);
+                    else openModal("笔记回应", <Comments endpoint={path} initial={comments} refresh={replies => refresh({id: note.id, replies})}/>);
                     break;
                 }
                 case "edit":
                     openModal(note.kind === "highlight" ? "设置划线" : "写下想法",
                         <NoteEditor note={note} save={async data => {
                             const result = await api(endpoint, {method: "PATCH", data});
+                            alerts.refresh();
                             await refresh(result.note);
                         }}/>);
                     break;
@@ -280,9 +343,10 @@ export function NoteCard({note, refresh, feed = false, spotlight = false, discus
                 {session.user ? <button className={`icon-button ${note.liked ? "liked" : ""}`} aria-label={note.liked ? "取消喜欢" : "喜欢"}
                     aria-pressed={note.liked} disabled={busy} onClick={() => interact("like")}><Icon name="heart" size={17}/> {note.likes}</button> :
                     <span className="icon-button" aria-label={`${note.likes} 个喜欢`}><Icon name="heart" size={17}/> {note.likes}</span>}
-                <button className="icon-button" aria-label="评论" disabled={busy}
+                <button className="icon-button" aria-label={unread ? "评论，" + unread + " 条未读" : "评论"} disabled={busy}
                     aria-expanded={discussion ? Boolean(inlineComments) : undefined}
-                    onClick={() => interact("comments")}><Icon name="feed" size={17}/> {note.replies}</button>
+                    onClick={() => interact("comments")}><Icon name="feed" size={17}/> {note.replies}
+                    {unread > 0 && <span className="unread-count">{unread}</span>}</button>
             </>}
             {note.own && <>
                 {note.kind !== "bookmark" && <button className="link-button" disabled={busy} onClick={() => interact("edit")}>编辑</button>}
@@ -290,7 +354,7 @@ export function NoteCard({note, refresh, feed = false, spotlight = false, discus
             </>}
         </div>
         {inlineComments && note.visibility === "shared" && <div className="discussion-replies">
-            <Comments endpoint={endpoint + "comments/"} initial={inlineComments}
+            <Comments endpoint={endpoint + "comments/"} initial={inlineComments} unread={unread}
                 refresh={replies => refresh({id: note.id, replies})}/></div>}
     </article>;
 }

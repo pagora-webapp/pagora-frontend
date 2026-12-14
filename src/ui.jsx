@@ -9,6 +9,7 @@ export const useApp = () => useContext(AppContext);
 const glyphs = {
     explore: (<><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.2 5.4-5.4 2.2 2.2-5.4z"/></>),
     shelf: (<><path d="M3 20h18M5 18V5h4v13m3 0V5h3v13m2-12 3 11"/></>),
+    bell: <path d="M18.5 10a6.5 6.5 0 0 0-13 0C5.5 15 3 15 3 17h18c0-2-2.5-2-2.5-7ZM10 20a2.5 2.5 0 0 0 4 0M12 2v1.5"/>,
     feed: (<><path d="M21 11.5a8.3 8.3 0 0 1-8.7 8A9 9 0 0 1 9 19l-5 1 1.3-4.1A7.6 7.6 0 0 1 4 11.5a8.5 8.5 0 0 1 17 0Z"/><path d="M8 11.5h8"/></>),
     search: (<><circle cx="10.8" cy="10.8" r="5.8"/><path d="m15 15 5 5"/></>),
     upload: (<><path d="M12 16V4m-4 4 4-4 4 4M5 14v5h14v-5"/></>),

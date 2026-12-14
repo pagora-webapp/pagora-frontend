@@ -3,7 +3,7 @@ import {ReaderLoading} from "./reader-loading";
 import {ChapterColumns} from "./reader-page-content";
 import {SelectionToolbar, useReaderSelection} from "./reader-selection";
 import {Modal} from "./surfaces";
-import {Icon} from "./ui";
+import {Icon, useApp} from "./ui";
 
 export const twoPageQuery = "(min-width: 980px) and (hover: hover) and (pointer: fine)";
 
@@ -106,6 +106,7 @@ function usePageInteraction(flip, showMenu, controls) {
 }
 
 function Folio({folio, ready, showMenu, showContents, showJump, listening, previous, next, turn, finish}) {
+    const {alerts} = useApp();
     const {first, last, total} = folio;
     const current = first === null ? "…" : first === last ? String(first) : `${first}–${last}`;
     return <footer className="reader-folio">
@@ -125,7 +126,7 @@ function Folio({folio, ready, showMenu, showContents, showJump, listening, previ
         </div>
         <span className="reader-page-announcement" role="status">{ready && (first === null || total === null ?
             "正在统计全书页码" : `全书第 ${current} 页，共 ${total} 页`)}</span>
-        <button type="button" className="icon-button reader-menu-trigger reader-tool" aria-label="更多阅读操作"
+        <button type="button" className="icon-button reader-menu-trigger reader-tool" aria-label={alerts.total ? "更多阅读操作，有未读评论" : "更多阅读操作"} data-unread={alerts.total > 0 || undefined}
             aria-haspopup="dialog" onClick={showMenu}><Icon name="more" size={19}/><span>更多</span></button>
     </footer>;
 }
