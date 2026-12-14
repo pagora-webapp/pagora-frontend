@@ -1,7 +1,8 @@
-import {useEffect, useRef} from "react";
+import {useEffect, useRef, useState} from "react";
 import {ReaderLoading} from "./reader-loading";
 import {ChapterColumns} from "./reader-page-content";
 import {SelectionToolbar, useReaderSelection} from "./reader-selection";
+import {Modal} from "./surfaces";
 import {Icon} from "./ui";
 
 export const twoPageQuery = "(min-width: 980px) and (hover: hover) and (pointer: fine)";
@@ -53,7 +54,7 @@ function usePageInteraction(flip, showMenu, controls) {
             }
             const origin = {x: point.clientX, y: point.clientY, at: performance.now(), selected: false};
             touch.current = origin;
-            if (!event.target.closest?.(".reader-paragraph")) return;
+            if (!event.target.closest?.(".reader-paragraph") || event.target.closest("button")) return;
             timer.current = setTimeout(() => {
                 if (selectSentence(origin.x, origin.y)) {
                     origin.selected = true;
@@ -133,6 +134,8 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
     viewport, columns, content, rows, marks, settings, path, owner, focusPassage, flip, showMenu, select, previous, next,
     listening, exitReader, showContents, showSettings, showJump, activateSystemFont, activeSentence, waitingSentence, audioRanges, listeningText}) {
     const {page, total, breadth, ready, fontProgress} = status;
+    const [footnote, setFootnote] = useState(null);
+    useEffect(() => { setFootnote(null); }, [page, chapter.number, ready]);
     const selection = useReaderSelection(content, viewport);
     const gestures = usePageInteraction(flip, showMenu, selection);
     const {clear} = selection;
@@ -158,7 +161,7 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
                 <div className="reader-scroll-extent" aria-hidden="true"/>
                 <ChapterColumns columnsRef={columns} chapter={chapter} toc={toc} notes={rows} marks={marks}
                     contentRef={content} showMarks={settings.showMarks} cornerQuotes={settings.cornerQuotes}
-                    focus={focusPassage} path={path} owner={owner} viewport={viewport} ready={ready}
+                    focus={focusPassage} showFootnote={setFootnote} path={path} owner={owner} viewport={viewport} ready={ready}
                     activeSentence={activeSentence} waitingSentence={waitingSentence} audioRanges={audioRanges} listening={listeningText}/>
             </div>
             {probe}
@@ -167,6 +170,10 @@ export function ReadingSpread({book, chapter, toc, folio, probe, status, finish,
         </article>
         <Folio folio={folio} ready={ready} finish={finish} showMenu={showMenu} showContents={showContents} showJump={showJump} listening={listening}
             previous={canGoBack} next={canGoForward} turn={turn}/>
+        {footnote && <Modal className="reader-footnote" anchor={footnote.anchor} close={() => setFootnote(null)}
+            title={<>原书注释 <span>{footnote.label}</span></>}>
+            <p>{footnote.body}</p>
+        </Modal>}
         <SelectionToolbar controls={selection} onSelect={select} signedIn={signedIn}/>
     </div>;
 }

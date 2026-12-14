@@ -8,7 +8,7 @@ function isBackdrop(event, point = event) {
     return clientX < left || clientX >= right || clientY < top || clientY >= bottom;
 }
 
-function DialogSurface({title, leading, open = true, close, children, placement = "modal", className = ""}) {
+function DialogSurface({title, leading, anchor, open = true, close, children, placement = "modal", className = ""}) {
     const dialog = useRef(null);
     const heading = useRef(null);
     const previousTitle = useRef(title);
@@ -44,6 +44,31 @@ function DialogSurface({title, leading, open = true, close, children, placement 
         element.addEventListener("touchend", dismissTouch, {passive: false});
         return () => element.removeEventListener("touchend", dismissTouch);
     }, [open, close]);
+
+    useLayoutEffect(() => {
+        if (!open || !anchor) return;
+        const element = dialog.current;
+        function position() {
+            const box = anchor.getBoundingClientRect();
+            const {width, height} = element.getBoundingClientRect();
+            const center = box.left + box.width / 2;
+            const left = Math.max(12, Math.min(center - width / 2, innerWidth - width - 12));
+            const above = box.bottom + 12 + height > innerHeight - 12 && box.top > innerHeight - box.bottom;
+            const top = above ? box.top - height - 12 : box.bottom + 12;
+            element.style.left = left + "px";
+            element.style.top = Math.max(12, Math.min(top, innerHeight - height - 12)) + "px";
+            element.style.setProperty("--anchor-x", Math.max(18, Math.min(center - left, width - 18)) + "px");
+            element.dataset.side = above ? "above" : "below";
+        }
+        position();
+        const observer = new ResizeObserver(position);
+        observer.observe(element);
+        window.addEventListener("resize", position);
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("resize", position);
+        };
+    }, [anchor, open]);
 
     function startBackdropPress(event) {
         if (!event.isPrimary || event.button !== 0) return;

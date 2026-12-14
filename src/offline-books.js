@@ -3,6 +3,7 @@ import {clearOfflineAudio} from "./offline-audio";
 import {loadChapter} from "./reader-content";
 import {withDeadline} from "./request-deadline";
 
+const offlineVersion = 2; // Previously completed downloads lack publisher footnotes.
 const prefix = "pagora-books-v1-";
 const ownerKey = "pagora-offline-owner";
 const metadata = new Map();
@@ -154,7 +155,7 @@ function bookManifest(owner, path) {
 async function chapterBody(owner, path, details, signal, base = path) {
     const key = memoryKey(owner, path);
     const current = peekChapter(owner, path) || await readJSON(owner, path).catch(() => null);
-    if (current) return current;
+    if (current) return details?.footnotes ? {...current, footnotes: details.footnotes} : current;
     const pending = bodies.get(key);
     if (pending) {
         try { return await pending; }
@@ -168,8 +169,12 @@ async function chapterBody(owner, path, details, signal, base = path) {
 }
 
 export async function paginationLoader(owner, path) {
-    const cached = await read(owner, path + "complete").catch(() => null);
-    const manifest = cached ? null : await bookManifest(owner, path);
+    const cached = await readJSON(owner, path + "complete").catch(() => null);
+    const manifest = cached === offlineVersion || !navigator.onLine ? null :
+        await bookManifest(owner, path).catch(error => {
+            if (!cached) throw error;
+            return null;
+        });
     const chapters = new Map(manifest?.chapters.map(details => [details.number, details]));
     return (number, signal) => chapterBody(owner, path + `chapters/${number}/`, chapters.get(number), signal, path);
 }
@@ -189,12 +194,8 @@ export function openChapter(owner, path) {
             if (cached) return {...cached, offline: true};
             throw error;
         }
-        let body = await readJSON(owner, path).catch(() => null);
-        if (body) {
-            body = {...body, notes: details.notes, marks: details.marks};
-        } else {
-            body = {...await chapterBody(owner, path, details), notes: details.notes, marks: details.marks};
-        }
+        const content = await chapterBody(owner, path, details);
+        const body = {...content, notes: details.notes, marks: details.marks, footnotes: details.footnotes ?? content.footnotes};
         delete body.content;
         chapters.set(key, {body, staleAt: Date.now() + 60000});
         return body;
@@ -230,13 +231,21 @@ export function cacheBook(owner, path, data, current) {
     downloads.set(key, controller);
     announceDownload(owner, path, {state: "downloading"});
     async function download() {
-        if (await read(owner, path + "complete")) return;
+        if (await readJSON(owner, path + "complete") === offlineVersion) return;
         const manifest = await bookManifest(owner, path);
         signal.throwIfAborted();
         const order = [...manifest.chapters].sort((a, b) => Math.abs(a.number - current) - Math.abs(b.number - current));
         const jobs = order.map(details => async () => {
             const chapterPath = path + `chapters/${details.number}/`;
-            if (await read(owner, chapterPath)) return;
+            const existing = await read(owner, chapterPath);
+            if (existing) {
+                if (details.footnotes?.length) {
+                    const saved = await existing.json();
+                    signal.throwIfAborted();
+                    await putJSON(owner, chapterPath, {...saved, footnotes: details.footnotes});
+                }
+                return;
+            }
             const cached = peekChapter(owner, chapterPath);
             const body = cached || await chapterBody(owner, chapterPath, details, signal, path);
             signal.throwIfAborted();
@@ -266,7 +275,7 @@ export function cacheBook(owner, path, data, current) {
         }));
         signal.throwIfAborted();
         await putJSON(owner, path, data);
-        await putJSON(owner, path + "complete", true);
+        await putJSON(owner, path + "complete", offlineVersion);
     }
     download().then(() => {
         if (!signal.aborted) announceDownload(owner, path, {state: "ready"});

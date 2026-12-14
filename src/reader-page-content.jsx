@@ -73,13 +73,13 @@ function sectionsOf(text, letters, headings, toc, chapter) {
 const noAudio = [];
 
 const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, notes = [], marks, showMarks, cornerQuotes, focus,
-    contentRef, path, owner, viewport, ready, measuring, activeSentence, waitingSentence, listening, audioRanges = noAudio}) {
-    const {text, headings = [], images} = chapter;
+    contentRef, path, owner, viewport, ready, measuring, showFootnote, activeSentence, waitingSentence, listening, audioRanges = noAudio}) {
+    const {text, headings = [], images, footnotes = []} = chapter;
     const display = cornerQuotes ? asCornerQuotes(text) : text;
     const letters = Array.from(display);
     const ranges = marks ? [...marks.own, ...(showMarks ? marks.shared : [])] :
         notes.filter(note => (showMarks || note.own) && note.end > note.start).map(note => [note.start, note.end]);
-    let nextImage = 0;
+    let nextImage = 0, nextFootnote = 0;
     const paragraphs = sectionsOf(text, letters, headings, toc, chapter.number);
     return <div className="chapter-text" data-listening={listening || undefined} id={measuring ? undefined : "chapter-text"} ref={contentRef}>{paragraphs.map(({start, end, separator, pageBreak}, index) => {
         const positions = new Map();
@@ -92,6 +92,11 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
             positions.set(position, atPosition);
             nextImage++;
         }
+        const references = [];
+        while (nextFootnote < footnotes.length && footnotes[nextFootnote].start < end) {
+            const note = footnotes[nextFootnote++];
+            if (!separator && note.start >= start && note.end <= end) references.push(note);
+        }
         const active = ranges.filter(([from, to]) => from < end && to > start);
         const audio = separator ? [] : audioRanges.filter(range => range.start < end && range.end > start);
         for (const [sentence, state] of [[activeSentence, "playing"], [waitingSentence, "waiting"]]) {
@@ -100,8 +105,9 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
             }
         }
         const boundaries = [...active, ...audio.map(range => [range.start, range.end])];
-        const breaks = [...new Set([start, end, ...positions.keys(), ...boundaries.flatMap(([from, to]) =>
-            [Math.max(start, from), Math.min(end, to)])])].sort((a, b) => a - b);
+        const breaks = [...new Set([start, end, ...positions.keys(), ...references.flatMap(note => [note.start, note.end]),
+            ...boundaries.flatMap(([from, to]) => [Math.max(start, from), Math.min(end, to)])])]
+            .filter(at => !references.some(note => note.start < at && at < note.end)).sort((a, b) => a - b);
         const pieces = breaks.map((from, step) => {
             const to = breaks[step + 1];
             let fragment;
@@ -116,7 +122,11 @@ const PageText = memo(function PageText({chapter, toc, leadWithSourceHeading, no
                     const sentence = sentenceAt(letters.slice(start, end).join(""), offset - start);
                     if (sentence) focus({...sentence, start: start + sentence.start, end: start + sentence.end});
                 }
-                fragment = separator ? <span className="reader-separator">{word}</span> : marked ?
+                const note = references.find(item => item.start === from);
+                fragment = note ? <button type="button" className="reader-footnote-ref" aria-label={`原书注释 ${word}`}
+                    aria-haspopup="dialog" tabIndex={measuring ? -1 : 0}
+                    onClick={event => showFootnote?.({anchor: event.currentTarget, label: word, body: note.body})}>{word}</button> :
+                    separator ? <span className="reader-separator">{word}</span> : marked ?
                     <mark role="button" tabIndex={0} title="查看句子点评" onClick={openSentence}
                         onKeyDown={event => {
                             if (event.key === "Enter" || event.key === " ") {

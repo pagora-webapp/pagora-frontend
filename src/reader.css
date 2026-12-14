@@ -67,6 +67,53 @@
 .reader-source-heading[data-level="1"] { font-size: 1.75em; }
 .reader-source-heading[data-level="2"] { font-size: 1.25em; }
 .reader-source-heading:not([data-level="1"]):not([data-level="2"]) { font-size: 1.1em; }
+.reader-footnote-ref {
+    position: relative;
+    vertical-align: .4em;
+    padding: 0 .12em;
+    font: 650 .78em/1 var(--sans);
+    color: var(--reader-green);
+    border-radius: .35em;
+    white-space: nowrap;
+}
+.reader-footnote-ref::after { content: ""; position: absolute; inset: -.42em -.18em; }
+.reader-footnote-ref:is(:hover, :focus-visible, :active) { background: var(--reader-soft); }
+.reader .dialog-surface.reader-footnote {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: min(340px, calc(100vw - 24px));
+    max-height: min(48dvh, 380px);
+    padding: 14px 19px 18px;
+    overflow: visible;
+    border-radius: 14px;
+    border-color: var(--reader-line);
+    box-shadow: 0 8px 36px #151b1726, 0 2px 6px #151b1712;
+}
+.reader-footnote::backdrop { background: #18241912; }
+.reader-footnote::before {
+    content: "";
+    position: absolute;
+    left: var(--anchor-x);
+    width: 12px;
+    height: 12px;
+    background: inherit;
+    border: 1px solid var(--reader-line);
+    border-width: 1px 0 0 1px;
+}
+.reader-footnote[data-side="below"]::before { top: -1px; transform: translate(-50%, -50%) rotate(45deg); }
+.reader-footnote[data-side="above"]::before { bottom: -1px; transform: translate(-50%, 50%) rotate(225deg); }
+.reader .reader-footnote .dialog-top { margin: -6px -9px 5px 0; }
+.reader .reader-footnote .dialog-top h2 { outline: none; color: var(--reader-green); font: 600 13px/1.4 var(--sans); letter-spacing: .05em; }
+.reader-footnote .dialog-top span { margin-left: 3px; font-size: 16px; }
+.reader-footnote p {
+    max-height: min(calc(48dvh - 72px), 308px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    font: 450 clamp(16px, var(--reading-size, 19px), 20px)/1.75 var(--reader-serif);
+}
 .chapter-text mark { color: inherit; cursor: pointer; background: none; line-height: inherit;
     text-decoration: underline dashed var(--reader-mark) 1px; text-underline-offset: .23em; text-decoration-skip-ink: none; }
 .chapter-text mark:is(:hover, :focus-visible) { text-decoration-thickness: 2px; }
