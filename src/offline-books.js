@@ -1,5 +1,6 @@
 import {api, apiUrl} from "./api";
-import {clearOfflineAudio} from "./offline-audio";
+import {forgetDeviceBook} from "./reading-session";
+import {clearOfflineAudio, forgetBookAudio} from "./offline-audio";
 import {loadChapter} from "./reader-content";
 import {withDeadline} from "./request-deadline";
 
@@ -81,6 +82,31 @@ export async function restoreOfflineSession() {
         const owner = localStorage.getItem(ownerKey);
         return owner && await readJSON(owner, "/session");
     } catch { return null; }
+}
+
+export async function forgetBooks(owner, ids) {
+    const paths = ids.map(id => "/api/books/" + id + "/");
+    for (const id of ids) {
+        forgetDeviceBook(owner, id);
+        try { localStorage.removeItem("pagora-position:" + owner + ":" + id); } catch { /* storage disabled */ }
+    }
+    for (const path of paths) {
+        const root = memoryKey(owner, path);
+        downloads.get(root)?.abort();
+        for (const cache of [metadata, chapters, downloadStatus, manifests, loading, bodies]) {
+            for (const key of cache.keys()) if (key.startsWith(root)) cache.delete(key);
+        }
+    }
+    const remove = async () => {
+        if (!("caches" in window)) return;
+        const cache = await caches.open(namespace(owner));
+        const roots = paths.map(address);
+        const keys = (await cache.keys()).filter(item => roots.some(root => item.url.startsWith(root)));
+        await Promise.all(keys.map(key => cache.delete(key)));
+        await cache.delete(address(libraryPath));
+    };
+    const results = await Promise.allSettled([remove(), forgetBookAudio(owner, ids)]);
+    return results.every(result => result.status === "fulfilled");
 }
 
 export function peekBook(owner, path) {
@@ -275,6 +301,7 @@ export function cacheBook(owner, path, data, current) {
         }));
         signal.throwIfAborted();
         await putJSON(owner, path, data);
+        signal.throwIfAborted();
         await putJSON(owner, path + "complete", offlineVersion);
     }
     download().then(() => {

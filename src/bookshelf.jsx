@@ -4,10 +4,11 @@ import {lastRead} from "./book-catalog";
 import {viewLink} from "./navigation";
 import {listDownloadedBooks, offlineBooksEvent} from "./offline-books";
 import {ShareBookForm} from "./sharing";
+import {DiarySync} from "./diary";
 import {BookEditForm} from "./book-edit";
 import {BookCover, BookProgress, Empty, Icon, Link, useApp} from "./ui";
 
-export function BookTiles({books, manage, share = false, highlight, downloaded, showPrivacy}) {
+export function BookTiles({books, manage, sync, share = false, highlight, downloaded, showPrivacy}) {
     const {openModal} = useApp();
     if (!books.length) return null;
     return <div className="books-grid">{books.map(book => <article className="book-tile" key={book.id} data-imported={book.id === highlight || undefined}>
@@ -27,10 +28,11 @@ export function BookTiles({books, manage, share = false, highlight, downloaded, 
                 aria-label={`分享《${book.title}》`} onClick={() => openModal("分享书籍", <ShareBookForm book={book}/>)}>
                 <Icon name="share" size={15}/> 分享
             </button>}
+            {sync && book.diary && book.owned && <DiarySync book={book} onSync={sync}/>}
             {manage && book.owned && !book.featured && <button type="button" className="book-privacy-trigger"
-                aria-label={`编辑《${book.title}》`}
+                aria-label={`管理《${book.title}》`}
                 onClick={() => manage(book)}>
-                <Icon name={book.visibility === "public" ? "globe" : "lock"} size={15}/> 编辑 · {book.visibility === "public" ? "公开" : "私密"}
+                <Icon name={book.visibility === "public" ? "globe" : "lock"} size={15}/> 管理 · {book.visibility === "public" ? "公开" : "私密"}
             </button>}
         </div>
     </article>)}</div>;
@@ -50,9 +52,8 @@ function ReadingList({books, downloaded}) {
     </article>)}</div>;
 }
 
-export function Shelf({library, view, imported}) {
+export function Shelf({library, view, imported, refresh}) {
     const {session, askLogin, openModal, openAccount} = useApp();
-    const [updates, setUpdates] = useState({});
     const [downloaded, setDownloaded] = useState(() => new Set());
     const owner = session.user?.id;
     const {catalog, shelf, offline} = library;
@@ -74,7 +75,6 @@ export function Shelf({library, view, imported}) {
         ["all", "全部", shelf],
     ];
     const [filter, , books] = choices.find(([id]) => id === view) || choices[0];
-    const visible = books.map(book => updates[book.id] || book);
     const emptyCopy = {
         reading: ["还没有在读书籍", "将书加入书架并开始阅读，进度会留在这里。"],
         finished: ["还没有读完的书", "在阅读器中标记读完后，书籍会显示在这里。"],
@@ -84,8 +84,7 @@ export function Shelf({library, view, imported}) {
     };
 
     function manage(book) {
-        openModal("编辑书籍", <BookEditForm book={book}
-            update={changed => setUpdates(current => ({...current, [changed.id]: changed}))}/>);
+        openModal(book.diary ? "管理日记" : "管理书籍", <BookEditForm book={book} onDeleted={refresh} update={refresh}/>);
     }
 
     return <div className="page collection-page catalog-page shelf-page">
@@ -105,8 +104,9 @@ export function Shelf({library, view, imported}) {
                     {label}<span>{items.length}</span>
                 </Link>)}</nav>
             {offline && <p className="offline-library" role="status">当前显示此设备已缓存的书籍。</p>}
-            {visible.length ? filter === "reading" ? <ReadingList books={visible} downloaded={downloaded}/> :
-                <BookTiles books={visible} share={!offline && filter !== "uploads"} highlight={imported} downloaded={downloaded}
+            {books.length ? filter === "reading" ? <ReadingList books={books} downloaded={downloaded}/> :
+                <BookTiles books={books} share={!offline && filter !== "uploads"} highlight={imported} downloaded={downloaded}
+                    sync={!offline && ["uploads", "diary"].includes(filter) ? refresh : undefined}
                     manage={filter === "uploads" && !offline ? manage : undefined}/> :
                 <Empty icon="shelf" title={emptyCopy[filter][0]}>
                     <p>{emptyCopy[filter][1]}</p>

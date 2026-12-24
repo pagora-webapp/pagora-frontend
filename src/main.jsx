@@ -256,7 +256,7 @@ function LibraryPage({page, params}) {
     const library = {...data, shelf};
     const view = params.get("view") || (params.has("imported") || params.has("uploads") ? "uploads" : null);
     return page === "shelf" ?
-        <Shelf library={library} view={view} imported={params.get("imported")}/> :
+        <Shelf library={library} refresh={retry} view={view} imported={params.get("imported")}/> :
         <Discover library={library} params={params}/>;
 }
 

@@ -10,6 +10,14 @@ async function openCache(owner) {
     return caches.open(namespace(owner)).catch(() => null);
 }
 
+export async function forgetBookAudio(owner, ids) {
+    const cache = await openCache(owner);
+    if (!cache) return;
+    const roots = ids.map(id => location.origin + entryRoot + id + "/");
+    const keys = (await cache.keys()).filter(request => roots.some(root => request.url.startsWith(root)));
+    await Promise.all(keys.map(key => cache.delete(key)));
+}
+
 export async function clearOfflineAudio(owner) {
     if ("caches" in globalThis) await caches.delete(namespace(owner));
 }

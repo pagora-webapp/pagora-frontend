@@ -7,6 +7,7 @@ export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
 const glyphs = {
+    trash: <path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/>,
     explore: (<><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.2 5.4-5.4 2.2 2.2-5.4z"/></>),
     shelf: (<><path d="M3 20h18M5 18V5h4v13m3 0V5h3v13m2-12 3 11"/></>),
     bell: <path d="M18.5 10a6.5 6.5 0 0 0-13 0C5.5 15 3 15 3 17h18c0-2-2.5-2-2.5-7ZM10 20a2.5 2.5 0 0 0 4 0M12 2v1.5"/>,

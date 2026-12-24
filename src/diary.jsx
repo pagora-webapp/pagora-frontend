@@ -55,29 +55,38 @@ function Versions({book, versions}) {
     </div>;
 }
 
-export function DiaryControls({book, versions}) {
-    const {openModal, toast, navigate, session} = useApp();
+export function DiarySync({book, onSync}) {
+    const {toast} = useApp();
     const [busy, setBusy] = useState(false);
+    async function sync() {
+        if (busy) return;
+        setBusy(true);
+        try {
+            const result = await api("/api/books/" + book.id + "/sync/", {method: "POST"});
+            toast(result.changed ? "已同步至第 " + result.book.version + " 版，旧版已保留" :
+                "已是最新内容 · 第 " + result.book.version + " 版");
+            onSync(result.book);
+        } catch (failure) { toast(message(failure)); }
+        finally { setBusy(false); }
+    }
+    return <button className="text-link diary-sync" type="button" disabled={busy} onClick={sync}
+        aria-label={"同步日记《" + book.title + "》"} aria-busy={busy}>
+        <Icon name="refresh" size={15}/>{busy ? "同步中…" : "同步日记"}</button>;
+}
+
+export function DiaryControls({book, versions}) {
+    const {openModal, navigate, session} = useApp();
     useEffect(() => {
         if (new URLSearchParams(location.search).get("versions") === "1") {
             history.replaceState(history.state, "", bookURL(book.id));
             openModal("日记版本", <Versions book={book} versions={versions}/>);
         }
     }, [book, versions, openModal]);
-    async function sync() {
-        if (busy) return;
-        setBusy(true);
-        try {
-            const result = await api("/api/books/" + book.id + "/sync/", {method: "POST"});
-            toast(result.changed ? "已保存第 " + result.book.version + " 版，原版仍可阅读" : "日记内容没有变化");
-            if (result.book.id !== book.id) navigate(bookURL(result.book.id));
-        } catch (failure) { toast(message(failure)); }
-        finally { setBusy(false); }
-    }
     return <div className="diary-controls">
         <button className="text-link" onClick={() => openModal("日记版本", <Versions book={book} versions={versions}/>)}>
             一滴日记 · 第 {book.version} 版{book.latest > book.version && " · 有新版"}<Icon name="down" size={14}/></button>
-        {book.owned && !session.offline && <button className="text-link" disabled={busy} onClick={sync}>
-            <Icon name="refresh" size={15}/>{busy ? "同步中…" : "同步日记"}</button>}
+        {book.owned && !session.offline && <DiarySync book={book} onSync={current => {
+            if (current.id !== book.id) navigate(bookURL(current.id));
+        }}/>}
     </div>;
 }

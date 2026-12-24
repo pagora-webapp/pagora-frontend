@@ -299,6 +299,15 @@ textarea { resize: vertical; }
     background: var(--cover-base); opacity: 0; transition: opacity .16s ease-out;
 }
 .book-cover .cover-art[data-loaded] { opacity: 1; }
+.book-privacy .delete-trigger { color: var(--error); margin-right: auto; min-height: 44px; }
+.delete-upload { line-height: 1.75; overflow-wrap: anywhere; }
+.delete-upload p { margin: 0; }
+.delete-upload strong { font-size: 17px; }
+.book-tile-meta .diary-sync { font-size: 13px; min-height: 36px; }
+@media (prefers-reduced-motion: no-preference) {
+    .diary-sync[aria-busy=true] svg { animation: diary-refresh 1s linear infinite; }
+}
+@keyframes diary-refresh { to { transform: rotate(360deg); } }
 .book-privacy fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .book-privacy-label { padding: 0; color: var(--muted); font-size: 13px; }
 .book-visibility { margin-top: 6px; }

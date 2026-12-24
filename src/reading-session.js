@@ -59,6 +59,13 @@ export function rememberListeningPosition(owner, book, position) {
     write(accountKey(owner) + "audio:" + book, position);
 }
 
+export function forgetDeviceBook(owner, book) {
+    write(accountKey(owner) + "reader:" + book, null);
+    write(accountKey(owner) + "audio:" + book, null);
+    const last = lastAppRoute(owner);
+    if (last === "/read/" + book + "/" || last === "/books/" + book + "/") write(accountKey(owner) + "route", null);
+}
+
 export function clearDeviceSession(owner) {
     if (!owner) return;
     try {
