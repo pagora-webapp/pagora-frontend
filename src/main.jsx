@@ -29,6 +29,8 @@ import "./reader.css";
 
 const navigation = [["/", "explore", "发现"], ["/shelf/", "shelf", "书架"], ["/friends/", "users", "好友圈"]];
 const authMessages = {
+    drop_failed: "一滴登录未完成，请重试。",
+    drop_conflict: "一滴与当前页间账户手机号不同，请切换账户后重试。",
     unconfigured: "Frienden 登录尚未配置。",
     failed: "授权未完成，请重新登录。",
     provider: "暂时无法连接 Frienden，请稍后再试。",
@@ -196,7 +198,7 @@ function App() {
                 section === "books" ? <BookLaunch key={`${key}:${session.user?.id || ""}`} bookId={key} params={url.searchParams}
                     source={history.state?.bookSource}/> :
                 (section === "friends" || section === "feed") ? <FriendsPage key={session.user?.id || "guest"} view={url.searchParams.get("view")}/> :
-                <LibraryPage key={`${section}:${session.user?.id || ""}`} page={section} params={url.searchParams}/>}
+                <LibraryPage key={`${section}:${url.searchParams.get("imported")}:${session.user?.id || ""}`} page={section} params={url.searchParams}/>}
         </main>
         {session && <AccountDrawer section={account === "alerts" ? null : account}/>}
         {owner && account === "alerts" && <CommentInbox key={owner} close={closeAccount}/>}

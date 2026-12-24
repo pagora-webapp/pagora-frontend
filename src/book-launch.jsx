@@ -5,6 +5,7 @@ import {loadBook, peekBook} from "./offline-books";
 import {localReadingPosition} from "./reader-progress";
 import {readDevicePosition} from "./reading-session";
 import {useResource} from "./resource";
+import {DiaryControls} from "./diary";
 import {ShareBookForm} from "./sharing";
 import {Avatar, BookCover, BookProgress, Icon, Link, PageError, message, useApp} from "./ui";
 import "./book-launch.css";
@@ -140,6 +141,7 @@ export function BookLaunch({bookId, params, source}) {
                 <BookCover book={book} eager/>
             </div>
             <div className="book-launch-summary">
+                {book.diary && <DiaryControls book={book} versions={data.versions}/>}
                 <h1>{book.title}</h1>
                 <p className="book-launch-author">{book.author}</p>
                 {progress && <BookProgress progress={progress}/>}
@@ -149,7 +151,7 @@ export function BookLaunch({bookId, params, source}) {
                         <Link className="button" href="/shelf/?view=all"><Icon name="check" size={17}/> 已在书架</Link> :
                         <button type="button" className="button" onClick={addToShelf} disabled={saving}>
                             <Icon name="plus" size={17}/>{saving ? "正在加入…" : "加入书架"}</button>)}
-                    {book.visibility === "public" && <button type="button" className="button"
+                    {(book.visibility === "public" || session.user) && <button type="button" className="button"
                         onClick={() => openModal("分享书籍", <ShareBookForm book={book}/>)}><Icon name="share" size={17}/> 分享</button>}
                 </div>
             </div>

@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from "react";
+import {DiaryImport} from "./diary";
 import {activityTime, activityTimestamp} from "./activity-time";
 import {api, apiUrl, urlFor} from "./api";
 import {rememberSession} from "./offline-books";
@@ -139,6 +140,7 @@ function ConfirmImport({preview, restart, onImported}) {
 }
 
 export function ImportForm() {
+    const [diary, setDiary] = useState(false);
     const [preview, setPreview] = useState(null);
     const [imported, setImported] = useState(null);
     if (imported) return <div className="import-result">
@@ -147,16 +149,22 @@ export function ImportForm() {
         <h3>《{imported.book.title}》</h3>
         <div className="dialog-actions">
             <Link href={urlFor(imported.book.id)} className="button primary">开始阅读 <Icon name="arrow" size={17}/></Link>
-            <Link href={`/shelf/?view=uploads&imported=${imported.book.id}`} className="button">查看我的上传</Link>
+            <Link href={`/shelf/?view=${diary ? "diary" : "uploads"}&imported=${imported.book.id}`} className="button">{diary ? "查看日记" : "查看我的上传"}</Link>
         </div>
     </div>;
     return <>
+        {!preview && <div className="import-source" role="group" aria-label="导入来源">
+            <button type="button" aria-pressed={!diary} onClick={() => setDiary(false)}>本地文件</button>
+            <button type="button" aria-pressed={diary} onClick={() => setDiary(true)}>一滴日记</button>
+        </div>}
+        {diary ? <DiaryImport onImported={setImported}/> : <>
         <ol className="import-steps" aria-label="导入步骤">
             <li aria-current={!preview ? "step" : undefined}><span>{preview ? <Icon name="check" size={14}/> : "1"}</span>上传文件</li>
             <li aria-current={preview ? "step" : undefined}><span>2</span>确认书籍信息</li>
         </ol>
         {preview ? <ConfirmImport preview={preview} restart={() => setPreview(null)} onImported={setImported}/> :
             <UploadStep onParsed={setPreview}/>}
+        </>}
     </>;
 }
 

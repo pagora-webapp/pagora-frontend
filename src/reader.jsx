@@ -161,8 +161,13 @@ function ReadingView({path, book, chapters, toc, chapter, params, device, startO
     const {rows, marks} = annotations;
     const [revision, setRevision] = useState(0);
     const spotlight = device ? null : queryNumber(params, "note", null);
-    const [panel, setPanel] = useState(() => spotlight === null ? null : "notes");
-    const [passage, setPassage] = useState(null);
+    const [passage, setPassage] = useState(() => {
+        const start = queryNumber(params, "at", -1), end = queryNumber(params, "discussion", -1);
+        if (start < 0 || end <= start || end - start > 800 || end > chapter.textLength) return null;
+        const quote = Array.from(chapter.text).slice(start, end).join("");
+        return quote ? {start, end, quote} : null;
+    });
+    const [panel, setPanel] = useState(() => passage ? "discussion" : spotlight === null ? null : "notes");
     const [savingBook, setSavingBook] = useState(false);
     const viewport = useRef(null), columns = useRef(null), content = useRef(null);
 

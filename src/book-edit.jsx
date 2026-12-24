@@ -5,7 +5,7 @@ import {useForm} from "./overlays";
 import {useApp} from "./ui";
 
 const visibilityOptions = [
-    {value: "private", label: "私密", description: "仅你可以在线阅读。"},
+    {value: "private", label: "私密", description: "仅你和通过私密分享获准的读者可以阅读。"},
     {value: "public", label: "公开", description: "书籍出现在发现页，访客也可以在线阅读。"},
 ];
 
@@ -27,6 +27,7 @@ export function BookEditForm({book, update}) {
             onChange={event => setFields({...fields, title: event.target.value})}/></label>
         <label>作者<input name="author" value={fields.author} maxLength={120} placeholder="佚名" disabled={busy}
             onChange={event => setFields({...fields, author: event.target.value})}/></label>
+        {book.diary && <p className="muted">书名、作者与可见范围适用于这本日记的所有版本，包括以后同步的版本。</p>}
         <fieldset>
             <legend className="book-privacy-label" id={visibilityLabel}>谁可以阅读</legend>
             <Choices className="book-visibility" labelledBy={visibilityLabel} options={visibilityOptions}

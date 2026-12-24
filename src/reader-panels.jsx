@@ -1,4 +1,5 @@
 import {useEffect, useId, useRef, useState} from "react";
+import {bookURL} from "./api";
 import {Choices, Slider, Toggle} from "./controls";
 import {NoteCard} from "./overlays";
 import {PassageDiscussion} from "./reader-discussion";
@@ -22,10 +23,11 @@ function useWideReader() {
 const sleepOptions = [{value: 0, label: "关闭"}, ...[15, 30, 45, 60].map(minutes => ({value: minutes, label: minutes + " 分钟"}))];
 
 function ReaderMenu({book, open, close, search, bookmark, shareBook, toggleShelf, toggleFinished, shelfDisabled, listening}) {
-    const {session, alerts, openAccount} = useApp();
+    const {session, alerts, openAccount, navigate} = useApp();
     const [sleepOpen, showSleep] = useState(false);
     const sleepId = useId();
     const items = [
+        ...(book.diary ? [["book", "切换日记版本 · 第 " + book.version + " 版", () => navigate(bookURL(book.id) + "?versions=1")]] : []),
         ["search", "搜索书内", search], ["note", session.user ? "笔记与书签" : "本节笔记", () => open("notes")],
         ["bell", <span>评论消息 {alerts.total > 0 && <span className="unread-count">{alerts.total}</span>}</span>,
             session.user && (() => { close(); openAccount("alerts"); })],

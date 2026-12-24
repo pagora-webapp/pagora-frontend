@@ -588,3 +588,26 @@ textarea { resize: vertical; }
 .share-link-label input { font-size: 13px; min-height: 41px; }
 .share-actions { justify-content: flex-end; align-items: center; margin: 0; }
 .share-link-block .share-actions { margin-top: 12px; }
+
+/* Drop diary import, editions and shared shelf */
+.import-source { display: flex; background: var(--soft); border-radius: 12px; padding: 4px; margin-bottom: 22px; }
+.import-source button { flex: 1; border-radius: 9px; min-height: 40px; color: var(--muted); font-size: 14px; }
+.import-source button[aria-pressed=true] { background: var(--green); color: var(--primary-text); font-weight: 650; }
+.diary-import { gap: 18px; }
+.diary-import label { gap: 8px; }
+.diary-import .muted, .diary-sample p { line-height: 1.8; margin: 0; }
+.diary-sample, .drop-shelf { padding: 15px 18px; border-radius: 12px; background: var(--soft); }
+.diary-sample strong { color: var(--green-hi); font-size: 13px; }
+.diary-sample p { margin-top: 6px; overflow-wrap: anywhere; }
+.diary-controls, .drop-shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 14px; }
+.diary-controls button, .drop-shelf { font-size: 14px; min-height: 38px; }
+.drop-shelf { gap: 8px; color: var(--green-hi); }
+.diary-versions a { display: flex; align-items: center; justify-content: space-between; padding: 15px 4px; border-top: 1px solid var(--line); }
+.diary-versions a[aria-current], .diary-versions a:hover { color: var(--green-hi); font-weight: 650; }
+.diary-versions small { font-size: 12px; padding: 3px 8px; border-radius: 10px; background: var(--soft); }
+.diary-versions time { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; font-weight: 400; }
+@media (max-width: 520px) {
+    .shelf-page .view-tabs { gap: 12px; justify-content: space-between; }
+    .shelf-page .view-tabs a { padding-inline: 0; font-size: 14px; }
+    .shelf-page .view-tabs a:not([aria-current]) > span { display: none; }
+}

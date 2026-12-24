@@ -3,7 +3,7 @@ import {bookURL, urlFor} from "./api";
 import {lastRead} from "./book-catalog";
 import {viewLink} from "./navigation";
 import {listDownloadedBooks, offlineBooksEvent} from "./offline-books";
-import {ShareBookForm} from "./sharing";
+import {dropLoginURL, ShareBookForm} from "./sharing";
 import {BookEditForm} from "./book-edit";
 import {BookCover, BookProgress, Empty, Icon, Link, useApp} from "./ui";
 
@@ -20,9 +20,10 @@ export function BookTiles({books, manage, share = false, highlight, downloaded, 
         </Link>
         {book.progress && !book.progress.finished && <BookProgress progress={book.progress}/>}
         <div className="book-tile-meta">
+            {book.diary && <span className="book-device-label">第 {book.version} 版{book.version < book.latest && " · 有新版"}</span>}
             {downloaded?.has(book.id) && <span className="book-device-label"><Icon name="download" size={14}/> 已下载</span>}
             {showPrivacy && book.visibility === "private" && <span className="book-device-label"><Icon name="lock" size={14}/> 私密</span>}
-            {share && (book.visibility === "public" || book.featured) && <button type="button" className="book-privacy-trigger"
+            {share && <button type="button" className="book-privacy-trigger"
                 aria-label={`分享《${book.title}》`} onClick={() => openModal("分享书籍", <ShareBookForm book={book}/>)}>
                 <Icon name="share" size={15}/> 分享
             </button>}
@@ -68,6 +69,7 @@ export function Shelf({library, view, imported}) {
     const choices = [
         ["reading", "在读", shelf.filter(book => book.progress && !book.progress.finished).sort(lastRead)],
         ["finished", "已读完", shelf.filter(book => book.progress?.finished).sort(lastRead)],
+        ["diary", "日记", shelf.filter(book => book.diary)],
         ["uploads", "我的上传", catalog.filter(book => book.owned).reverse()],
         ["all", "全部", shelf],
     ];
@@ -76,6 +78,7 @@ export function Shelf({library, view, imported}) {
     const emptyCopy = {
         reading: ["还没有在读书籍", "将书加入书架并开始阅读，进度会留在这里。"],
         finished: ["还没有读完的书", "在阅读器中标记读完后，书籍会显示在这里。"],
+        diary: ["还没有日记", "从我的账户导入一滴日记，或通过分享链接收藏。"],
         uploads: ["你还没有上传过书籍", "导入的电子书默认仅自己可见。"],
         all: ["书架还是空的", "打开一本书，从书籍详情加入书架。"],
     };
@@ -101,13 +104,15 @@ export function Shelf({library, view, imported}) {
                 <Link key={id} href={viewLink("/shelf/", id, "reading")} aria-current={id === filter ? "page" : undefined}>
                     {label}<span>{items.length}</span>
                 </Link>)}</nav>
+            {library.dropRequired && !offline && <a className="drop-shelf" href={dropLoginURL()}>
+                <Icon name="lock" size={16}/>登录一滴，查看收到的私密书籍 <Icon name="next" size={16}/></a>}
             {offline && <p className="offline-library" role="status">当前显示此设备已缓存的书籍。</p>}
             {visible.length ? filter === "reading" ? <ReadingList books={visible} downloaded={downloaded}/> :
                 <BookTiles books={visible} share={!offline && filter !== "uploads"} highlight={imported} downloaded={downloaded}
                     manage={filter === "uploads" && !offline ? manage : undefined}/> :
                 <Empty icon="shelf" title={emptyCopy[filter][0]}>
                     <p>{emptyCopy[filter][1]}</p>
-                    {filter === "uploads" && !offline ?
+                    {(filter === "diary" || filter === "uploads") && !offline ?
                         <button className="button" onClick={() => openAccount()}>打开我的账户</button> :
                         filter === "reading" && shelf.length ?
                             <Link className="button" href="/shelf/?view=all">查看全部书籍</Link> :

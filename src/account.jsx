@@ -156,7 +156,7 @@ export function AccountDrawer({section}) {
                 active === "install" ? <InstallGuide/> : <div className="account-body">
                 {session.user ? <>
                     <div className="account-info"><Avatar user={session.user} size="large"/><div><strong>{session.user.name}</strong>
-                        <p className="muted">{session.user.demo ? "本地体验账户" : "已通过 Frienden 登录"}</p></div></div>
+                        <p className="muted">{session.user.demo ? "本地体验账户" : session.dropVerified ? "已通过一滴登录" : "已通过 Frienden 登录"}</p></div></div>
                     <div className="account-section account-actions">
                         <button type="button" disabled={session.offline}
                             onClick={() => openModal("导入电子书", <ImportForm/>, "ebook-import-modal")}>
