@@ -3,7 +3,7 @@ import {bookURL, urlFor} from "./api";
 import {lastRead} from "./book-catalog";
 import {viewLink} from "./navigation";
 import {listDownloadedBooks, offlineBooksEvent} from "./offline-books";
-import {dropLoginURL, ShareBookForm} from "./sharing";
+import {ShareBookForm} from "./sharing";
 import {BookEditForm} from "./book-edit";
 import {BookCover, BookProgress, Empty, Icon, Link, useApp} from "./ui";
 
@@ -104,8 +104,6 @@ export function Shelf({library, view, imported}) {
                 <Link key={id} href={viewLink("/shelf/", id, "reading")} aria-current={id === filter ? "page" : undefined}>
                     {label}<span>{items.length}</span>
                 </Link>)}</nav>
-            {library.dropRequired && !offline && <a className="drop-shelf" href={dropLoginURL()}>
-                <Icon name="lock" size={16}/>登录一滴，查看收到的私密书籍 <Icon name="next" size={16}/></a>}
             {offline && <p className="offline-library" role="status">当前显示此设备已缓存的书籍。</p>}
             {visible.length ? filter === "reading" ? <ReadingList books={visible} downloaded={downloaded}/> :
                 <BookTiles books={visible} share={!offline && filter !== "uploads"} highlight={imported} downloaded={downloaded}

@@ -596,12 +596,11 @@ textarea { resize: vertical; }
 .diary-import { gap: 18px; }
 .diary-import label { gap: 8px; }
 .diary-import .muted, .diary-sample p { line-height: 1.8; margin: 0; }
-.diary-sample, .drop-shelf { padding: 15px 18px; border-radius: 12px; background: var(--soft); }
+.diary-sample { padding: 15px 18px; border-radius: 12px; background: var(--soft); }
 .diary-sample strong { color: var(--green-hi); font-size: 13px; }
 .diary-sample p { margin-top: 6px; overflow-wrap: anywhere; }
-.diary-controls, .drop-shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 14px; }
-.diary-controls button, .drop-shelf { font-size: 14px; min-height: 38px; }
-.drop-shelf { gap: 8px; color: var(--green-hi); }
+.diary-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 14px; }
+.diary-controls button { font-size: 14px; min-height: 38px; }
 .diary-versions a { display: flex; align-items: center; justify-content: space-between; padding: 15px 4px; border-top: 1px solid var(--line); }
 .diary-versions a[aria-current], .diary-versions a:hover { color: var(--green-hi); font-weight: 650; }
 .diary-versions small { font-size: 12px; padding: 3px 8px; border-radius: 10px; background: var(--soft); }

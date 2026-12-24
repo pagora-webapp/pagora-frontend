@@ -79,15 +79,15 @@ function useShareLink(endpoint) {
     return {id, busy, error, generate};
 }
 
-export function dropLoginURL() {
-    const url = new URL(apiUrl("/auth/drop/"));
+function loginURL() {
+    const url = new URL(apiUrl("/auth/frienden/"));
     url.searchParams.set("next", location.pathname + location.search);
     return url.href;
 }
 
 function PrivateNotice({book}) {
     return <div className="share-permission"><Icon name="lock" size={17}/><div>
-        <p>持链人登录一滴后可以阅读全文、划线、评论和转分享。{book.diary && "包括历史版本和今后同步的内容。"}</p>
+        <p>持链人登录页间并接收后可以阅读全文、划线、评论和转分享。{book.diary && "包括历史版本和今后同步的内容。"}</p>
         <p className="muted">私密笔记不会分享。撤销链接无法收回已下载的副本。</p>
     </div></div>;
 }
@@ -171,11 +171,11 @@ export function SharedContent({type, id, creditId, close}) {
             data.access ? <div className="share-panel">
                 <div className="share-permission"><Icon name="lock" size={20}/><div>
                     <strong>这是一份私密分享</strong>
-                    <p>使用一滴账户接收后，整本书会加入你的书架。你可以阅读原文、划线、参与点评。</p>
+                    <p>接收后，整本书会加入你的书架。你可以阅读原文、划线、参与点评。</p>
                 </div></div>
                 {revokeError && <p className="form-error" role="alert">{revokeError}</p>}
-                <div className="dialog-actions">{data.access === "drop" ?
-                    <a className="button primary" href={dropLoginURL()}>使用一滴登录 <Icon name="arrow" size={17}/></a> :
+                <div className="dialog-actions">{data.access !== "accept" ?
+                    <a className="button primary" href={loginURL()}>登录页间 <Icon name="arrow" size={17}/></a> :
                     <button className="button primary" disabled={busy} onClick={accept}>{busy ? "正在接收…" : "接收并加入书架"}</button>}</div>
             </div> :
             <div className="share-panel">
